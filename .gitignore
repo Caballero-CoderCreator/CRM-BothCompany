@@ -3,3 +3,6 @@ Thumbs.db
 
 # Local Netlify folder
 .netlify
+
+# Lanzador local (no se publica)
+*.cmd
