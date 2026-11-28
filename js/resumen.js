@@ -1,18 +1,21 @@
-// ── RESUMEN del taller (reemplaza el Dashboard viejo) ──
-// Ventas y cobros del mes, ventas por mes, y tres listas para actuar:
-// cotizaciones por cerrar, saldos por cobrar y clientes para reactivar.
+// ── RESUMEN del taller: pantalla de inicio (reemplaza el Dashboard viejo) ──
+// Arriba "Para hoy": entregas, cotizaciones para dar seguimiento y solicitudes nuevas.
+// Abajo el mes: ventas, cobros, ventas por mes y listas de por cerrar, por cobrar y para reactivar.
 
-const R = { ordenes: [], pagos: [] }
+const R = { ordenes: [], pagos: [], leads: [] }
+const SEGUIR_DESDE = 3, SEGUIR_HASTA = 21   // días desde que se envió la cotización
 
 const corto = v => v >= 1000 ? '$' + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : '$' + Math.round(v)
 
 async function cargar() {
-  const [ordenes, pagos] = await Promise.all([
-    cargarOrdenes(),
-    traerTodo(() => db.from('pagos').select('monto,created_at'))
+  const [ordenes, pagos, leads] = await Promise.all([
+    cargarOrdenes(COLS_ORDEN + ',fecha_entrega,plazo:datos->>entrega,contacto:datos->>contacto'),
+    traerTodo(() => db.from('pagos').select('monto,created_at')),
+    traerTodo(() => db.from('leads').select('id,nombre,empresa,telefono,tipo,created_at').eq('estado', 'nuevo').order('created_at', { ascending: false })).catch(() => [])
   ])
   R.ordenes = ordenes
   R.pagos = pagos
+  R.leads = leads
   render()
 }
 
@@ -51,7 +54,7 @@ function render() {
   <div class="cabeza">
     <div>
       <p class="ceja">${esc(ceja.charAt(0).toUpperCase() + ceja.slice(1))}</p>
-      <h1 class="titulo">Cómo va <em>${esc(nombreMes(hoy, true).toLowerCase())}</em></h1>
+      <h1 class="titulo">Para <em>hoy</em></h1>
       <div class="sub-cabeza">
         <span>Cierre de cotizaciones (90 días): <strong>${cierre} %</strong>, ${ganadas90} de ${enviadas90.length}</span><span class="sep"></span>
         <span>${dinero(montoAbierto)} cotizados esperando respuesta</span>
@@ -62,6 +65,9 @@ function render() {
     </div>
   </div>
 
+  ${paraHoy(hoy)}
+
+  <h2 class="seccion-titulo seccion-mes">Cómo va <em>${esc(nombreMes(hoy, true).toLowerCase())}</em></h2>
   <div class="kpis">
     <div class="kpi kpi-oscuro">
       <span class="kpi-label">${I.tendencia} Vendido este mes</span>
@@ -107,6 +113,32 @@ function render() {
         'Nada entregado con saldo pendiente.', 'ordenes.html?vista=cobros', 'Ir a Cobros')}
       ${panelReactivar(ventas)}
     </aside>
+  </div>`
+}
+
+function paraHoy(hoy) {
+  const h0 = new Date(hoy); h0.setHours(0, 0, 0, 0)
+  const enDias = f => Math.round((f - h0) / 86400000)
+  const cuando = d => d < 0 ? `atrasada ${plural(-d, 'día', 'días')}` : d === 0 ? 'hoy' : 'mañana'
+
+  const entregas = R.ordenes.filter(o => EN_TALLER.includes(o.estado))
+    .map(o => ({ o, e: fechaEntrega(o) }))
+    .filter(x => x.e && enDias(x.e.fecha) <= 1)
+    .sort((a, b) => a.e.fecha - b.e.fecha)
+  const seguir = R.ordenes.filter(o => o.estado === 'enviada' && diasDesde(o.creada) >= SEGUIR_DESDE && diasDesde(o.creada) <= SEGUIR_HASTA)
+    .sort((a, b) => b.total - a.total)
+  const conteo = n => n ? ` <span class="conteo">${n}</span>` : ''
+
+  return `<div class="hoy-rejilla">
+    ${panelLista('Entregar' + conteo(entregas.length), I.produccion, entregas.slice(0, 5),
+      ({ o, e }) => `<a href="${linkOrden(o.id)}"><div><strong>${esc(o.cliente)}</strong><span>${esc(o.numero)} · ${esc(ETAPA[o.estado])}${e.aprox ? ' · fecha aproximada' : ''}</span></div><span class="cuando${enDias(e.fecha) < 0 ? ' txt-rojo' : ''}">${cuando(enDias(e.fecha))}</span></a>`,
+      'Nada que entregar hoy ni mañana.', 'ordenes.html?vista=produccion', entregas.length > 5 ? `Ver las ${entregas.length} en Producción` : 'Ir a Producción')}
+    ${panelLista('Dar seguimiento' + conteo(seguir.length), I.whatsapp, seguir.slice(0, 5),
+      o => `<a href="${linkOrden(o.id)}"><div><strong>${esc(o.cliente)}</strong><span>${esc(o.numero)}${o.contacto ? ' · ' + esc(o.contacto) : ''} · enviada ${hace(o.creada)}</span></div><span class="monto">${dinero(o.total)}</span></a>`,
+      `No hay cotizaciones de las últimas ${SEGUIR_HASTA / 7} semanas esperando respuesta.`, 'ordenes.html', 'Ir a Órdenes')}
+    ${panelLista('Solicitudes nuevas' + conteo(R.leads.length), I.orden, R.leads.slice(0, 5),
+      l => `<a href="leads.html?q=${encodeURIComponent(l.telefono || l.nombre || '')}"><div><strong>${esc(nombreLead(l))}</strong><span>${[l.empresa, l.tipo].filter(Boolean).map(esc).join(' · ') || 'Formulario de la web'} · ${hace(l.created_at)}</span></div></a>`,
+      'Ninguna solicitud sin atender.', 'leads.html', 'Ir a Solicitudes')}
   </div>`
 }
 

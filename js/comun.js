@@ -95,7 +95,8 @@ function normOrden(f) {
     estado: f.estado, total: num(f.total), pagado: num(f.pagado), saldo, noCobrable, compra,
     saldoCobrable: compra ? saldo : 0,
     creada: f.created_at, fechaVenta: f.aprobada_at || f.created_at, entregadaAt: f.entregada_at,
-    pdfUrl: f.pdf_url || null, datos: f.datos || null, contacto: contactoReal(f.contacto || f.datos?.contacto)
+    pdfUrl: f.pdf_url || null, datos: f.datos || null, contacto: contactoReal(f.contacto || f.datos?.contacto),
+    fechaEntrega: f.fecha_entrega || null, plazo: f.plazo || f.datos?.entrega || ''
   }
 }
 async function cargarOrdenes(columnas = COLS_ORDEN, filtro = q => q) {
@@ -121,6 +122,70 @@ function comprasPorCliente(ordenes) {
     m.set(o.clienteId, r)
   }
   return m
+}
+
+// Fecha de entrega: la de la ficha de taller o, si no hay, aprobación + plazo de la cotización
+// (misma regla que Producción en ordenes.js)
+function plazoDias(txt) {
+  if (!txt) return null
+  const t = sinAcentos(txt)
+  if (/hora/.test(t)) return 1
+  const nums = (t.match(/\d+/g) || []).map(Number)
+  if (!nums.length) return null
+  let n = Math.max(...nums)
+  if (/habil/.test(t)) n = Math.ceil(n * 7 / 5)
+  return n
+}
+function fechaEntrega(o) {
+  if (o.fechaEntrega) { const [y, m, d] = String(o.fechaEntrega).slice(0, 10).split('-').map(Number); return { fecha: new Date(y, m - 1, d), aprox: false } }
+  if (!EN_TALLER.includes(o.estado)) return null
+  const dias = plazoDias(o.plazo)
+  if (!dias) return null
+  const f = new Date(o.fechaVenta); f.setHours(0, 0, 0, 0); f.setDate(f.getDate() + dias)
+  return { fecha: f, aprox: true }
+}
+
+// Solicitudes de "captura rápida" del cotizador: no traen nombre, se muestran por teléfono
+const esCaptura = l => /^\(captura/i.test(l?.nombre || '')
+const nombreLead = l => esCaptura(l) ? (l.telefono ? `Tel. ${l.telefono}` : 'Captura rápida') : (l?.nombre || 'Sin nombre')
+
+// ── PDF de la cotización (bucket privado "cotizaciones-pdf") ──
+// Descarga con un enlace temporal que solo funciona con sesión del CRM. Si el PDF todavía no existe,
+// le pide al cotizador que lo arme (mismo número y fecha original) y luego lo descarga.
+const BUCKET_PDF = 'cotizaciones-pdf'
+
+async function generarPdfEnServidor(numero) {
+  const { data: { session } } = await db.auth.getSession()
+  const r = await fetch(`${COTIZADOR_URL}/pdf/rehacer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ numero })
+  })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(j.error || `el cotizador respondió ${r.status}`)
+}
+
+async function descargarPdf(numero, btn) {
+  const txt = btn?.innerHTML
+  if (btn) btn.disabled = true
+  const firmar = () => db.storage.from(BUCKET_PDF).createSignedUrl(`${numero}.pdf`, 120, { download: `${numero}.pdf` })
+  try {
+    let { data, error } = await firmar()
+    if (error) {
+      if (btn) btn.textContent = 'Generando PDF…'
+      await generarPdfEnServidor(numero)
+      ;({ data, error } = await firmar())
+      if (error) throw error
+    }
+    const a = document.createElement('a')
+    a.href = data.signedUrl
+    a.rel = 'noopener'
+    document.body.appendChild(a); a.click(); a.remove()
+  } catch (err) {
+    toast(`No se pudo obtener el PDF de ${numero}: ${err.message || err}`)
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = txt }
+  }
 }
 
 const pildoraEtapa = estado => `<span class="etapa etapa-${esc(estado)}">${esc(ETAPA[estado] || estado)}</span>`

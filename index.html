@@ -32,7 +32,7 @@
   <script src="js/auth.js"></script>
   <script>
     db.auth.getSession().then(({ data: { session } }) => {
-      if (session) window.location.href = '/ordenes.html'
+      if (session) window.location.href = '/resumen.html'
     })
 
     async function handleLogin() {

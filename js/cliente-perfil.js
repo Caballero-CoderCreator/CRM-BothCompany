@@ -4,6 +4,8 @@
 const BUCKET = 'archivos-clientes'
 const P = { id: null, cliente: null, ordenes: [], archivos: [] }
 let modalEditarCotId = null
+// Campos que /actualizar del cotizador reescribe; el resto de "datos" se repone después
+const CAMPOS_COTIZADOR = ['cliente', 'contacto', 'items', 'subtotal', 'iva', 'formaPago', 'formaPagoKey', 'entrega', 'validez', 'conIva', 'conBanco', 'conFirma', 'pdfDesactualizado']
 let editarItemsCot = []
 
 async function cargarPerfil() {
@@ -107,7 +109,7 @@ function tablaOrdenes() {
         : o.saldoCobrable > 0 ? `<span class="saldo-pend">Debe ${dinero(o.saldoCobrable)}</span><div class="cli-meta">pagó ${dinero(o.pagado)}</div>`
         : '<span class="txt-verde">Pagado</span>'
       return `<tr class="fila${o.estado === 'rechazada' ? ' fila-caida' : ''}" onclick="location.href='${linkOrden(o.id)}'">
-        <td><a class="cli-nombre" href="${linkOrden(o.id)}" onclick="event.stopPropagation()">${esc(o.numero)}</a>${o.pdfUrl ? `<a class="cli-meta enlace-pdf" href="${esc(o.pdfUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Ver PDF</a>` : ''}</td>
+        <td><a class="cli-nombre" href="${linkOrden(o.id)}" onclick="event.stopPropagation()">${esc(o.numero)}</a>${o.datos?.items?.length ? `<button type="button" class="enlace-pdf" onclick="event.stopPropagation(); descargarPdf('${esc(o.numero)}', this)">Descargar PDF</button>` : ''}</td>
         <td class="num">${fecha(o.fechaVenta)}</td>
         <td>${pildoraEtapa(o.estado)}</td>
         <td class="der num"><strong>${dinero(o.total)}</strong></td>
@@ -258,9 +260,10 @@ async function guardarEdicionCot() {
   btn.disabled = true; btn.textContent = 'Generando PDF…'
   msg.textContent = ''; msg.className = 'msg-com'
   try {
+    const { data: { session } } = await db.auth.getSession()
     const resp = await fetch(`${COTIZADOR_URL}/actualizar`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
       body: JSON.stringify({
         numero: cot.numero, cliente, contacto: v('editarcot-contacto'),
         items: editarItemsCot, formaPago, entrega: v('editarcot-entrega'),
@@ -270,6 +273,13 @@ async function guardarEdicionCot() {
     })
     const result = await resp.json()
     if (!resp.ok) throw new Error(result.error || 'Error al actualizar')
+    // /actualizar reescribe "datos" completo: devolver las marcas propias del CRM (origenWeb, etc.)
+    const extras = Object.fromEntries(Object.entries(cot.datos || {}).filter(([k]) => !CAMPOS_COTIZADOR.includes(k)))
+    if (Object.keys(extras).length) {
+      const { data: fila } = await db.from('cotizaciones').select('datos').eq('id', cot.id).single()
+      await db.from('cotizaciones').update({ datos: { ...(fila?.datos || {}), ...extras } }).eq('id', cot.id)
+    }
+    await db.from('orden_eventos').insert({ cotizacion_id: cot.id, tipo: 'edicion', detalle: 'Cotización editada y PDF regenerado desde la ficha del cliente' })
     if (result.pdfBase64) {
       const blob = new Blob([Uint8Array.from(atob(result.pdfBase64), c => c.charCodeAt(0))], { type: 'application/pdf' })
       const a = document.createElement('a')

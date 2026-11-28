@@ -22,6 +22,11 @@ const MAPA_PEDIDO = {
 const TIPO_PAGO = { anticipo: 'Anticipo', abono: 'Abono', pago_final: 'Pago final', previo: 'Cobrado antes del nuevo CRM' }
 const METODO = { transferencia: 'Transferencia', efectivo: 'Efectivo', cheque: 'Cheque', tarjeta: 'Tarjeta' }
 const POR_PAGINA = 20
+const COTIZADOR_URL = 'https://cotizador-both-company-production.up.railway.app'
+// Paso 4: prendas editables dentro de la orden (las de gobierno tienen otro formato y se editan en el cotizador)
+const EDITABLE_PRENDAS = ['borrador', 'enviada', 'aprobada', 'en_produccion', 'listo']
+// Campos que /actualizar del cotizador reescribe; el resto de "datos" (origenWeb, etc.) se repone después
+const CAMPOS_COTIZADOR = ['cliente', 'contacto', 'items', 'subtotal', 'iva', 'formaPago', 'formaPagoKey', 'entrega', 'validez', 'conIva', 'conBanco', 'conFirma', 'pdfDesactualizado']
 // Comisión de Carlos: clientes que llegan por la página web desde el 15-sep-2026 (tabla mis_ventas)
 const COMISION_PCT = 8.75
 const INICIO_COMISION = '2026-09-15'
@@ -29,7 +34,8 @@ const ESTADO_COMISION = { cotizada: 'Cotizada', vendida: 'Vendida', cobrada: 'Co
 
 const S = {
   modo: 'cargando', ordenes: [], porId: new Map(), eventos: new Map(), misVentasOk: false,
-  filtro: 'todas', conSaldo: false, soloWeb: false, q: '', pagina: 1, tab: 'prendas', pagoAbierto: false
+  filtro: 'todas', conSaldo: false, soloWeb: false, q: '', pagina: 1, tab: 'prendas', pagoAbierto: false,
+  editPrendas: null
 }
 
 // ── Iconos (trazo, heredan color) ──
@@ -600,8 +606,18 @@ function historial(o) {
   return lista.filter(x => x.fecha).sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
 }
 
+const esGob = o => /^COT-GOB/i.test(o.numero || '') || o.datos?.tipo === 'gobierno'
+const puedeEditarPrendas = o => S.modo === 'nuevo' && EDITABLE_PRENDAS.includes(o.estado) && !esGob(o)
+
+function avisoPdf(o) {
+  if (!o.datos?.pdfDesactualizado) return ''
+  return `<div class="aviso aviso-pdf" role="note">${I.alerta}<span><strong>El PDF no tiene los últimos cambios de prendas.</strong> Regenéralo antes de mandárselo al cliente.</span>
+    <button type="button" class="btn btn-chico" id="btn-regenerar" onclick="regenerarPdf('${o.id}')">${I.descarga} Regenerar PDF</button></div>`
+}
+
 function pestanaPrendas(o) {
-  const avisos = []
+  if (S.editPrendas?.id === o.id) return editorPrendas(o)
+  const avisos = [avisoPdf(o)].filter(Boolean)
   if (o.items.length && Math.abs(o.diferencia) > 0.05) {
     avisos.push(`<div class="aviso" role="note">${I.alerta}<span>El total guardado (${dinero(o.total)}) no coincide con las prendas (${dinero(o.totalItems)}). Puede ser un ajuste que se hizo en el pedido viejo. Revísalo antes de cobrar el saldo.</span></div>`)
   }
@@ -691,7 +707,7 @@ function vistaOrden(o) {
       </div>
     </div>
     <div class="cabeza-acciones">
-      ${o.pdfUrl ? `<a class="btn" href="${esc(o.pdfUrl)}" target="_blank" rel="noopener">${I.descarga} Descargar PDF</a>` : ''}
+      ${o.items.length ? `<button type="button" class="btn" onclick="descargarPdf('${esc(o.numero)}', this)">${I.descarga} Descargar PDF</button>` : ''}
       ${sig ? `<button type="button" class="btn btn-oro" onclick="cambiarEtapa('${o.id}', '${sig}')">${esc(TXT_AVANZAR[o.estado])} ${I.flecha}</button>` : ''}
     </div>
   </div>
@@ -705,7 +721,7 @@ function vistaOrden(o) {
           ${tabs.map(([k, t]) => `<button type="button" role="tab" aria-selected="${S.tab === k}" onclick="cambiarTab('${k}')">${t}</button>`).join('')}
         </div>
         <div class="pestana-cuerpo" role="tabpanel">
-          ${S.tab === 'prendas' ? `<div class="cuerpo-cab"><h2>Detalle de prendas</h2></div>` : ''}
+          ${S.tab === 'prendas' ? `<div class="cuerpo-cab"><h2>Detalle de prendas</h2>${cabPrendas(o)}</div>` : ''}
           ${cuerpo}
         </div>
       </section>
@@ -924,6 +940,239 @@ async function guardarFicha(ev, id) {
 }
 
 // ── Venta web (comisión) · funciona desde ya: no depende de la migración ──
+// ── PDF de la cotización (bucket privado "cotizaciones-pdf") ──
+// Descarga con un enlace temporal que solo funciona con sesión del CRM. Si el PDF todavía no existe,
+// le pide al cotizador que lo arme (mismo número y fecha original) y luego lo descarga.
+const BUCKET_PDF = 'cotizaciones-pdf'
+
+async function generarPdfEnServidor(numero) {
+  const { data: { session } } = await db.auth.getSession()
+  const r = await fetch(`${COTIZADOR_URL}/pdf/rehacer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ numero })
+  })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(j.error || `el cotizador respondió ${r.status}`)
+}
+
+async function descargarPdf(numero, btn) {
+  const txt = btn?.innerHTML
+  if (btn) btn.disabled = true
+  const firmar = () => db.storage.from(BUCKET_PDF).createSignedUrl(`${numero}.pdf`, 120, { download: `${numero}.pdf` })
+  try {
+    let { data, error } = await firmar()
+    if (error) {
+      if (btn) btn.textContent = 'Generando PDF…'
+      await generarPdfEnServidor(numero)
+      ;({ data, error } = await firmar())
+      if (error) throw error
+    }
+    const a = document.createElement('a')
+    a.href = data.signedUrl
+    a.rel = 'noopener'
+    document.body.appendChild(a); a.click(); a.remove()
+  } catch (err) {
+    toast(`No se pudo obtener el PDF de ${numero}: ${err.message || err}`)
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = txt }
+  }
+}
+
+// ── Paso 4: editar prendas con autoguardado ──
+function cabPrendas(o) {
+  if (S.editPrendas?.id === o.id) {
+    return `<div class="acciones-fila"><span class="estado-guardado" id="estado-guardado" role="status">${esc(S.editPrendas.msg || 'Los cambios se guardan solos')}</span>
+      <button type="button" class="btn btn-chico btn-tinta" onclick="terminarEdicion()">Listo</button></div>`
+  }
+  if (puedeEditarPrendas(o)) return `<button type="button" class="btn btn-chico" onclick="editarPrendas('${o.id}')">${I.pluma} Editar prendas</button>`
+  if (esGob(o) && EDITABLE_PRENDAS.includes(o.estado)) return '<span class="estado-guardado">Gobierno: se edita en el cotizador</span>'
+  return ''
+}
+
+function editarPrendas(id) {
+  const o = S.porId.get(id)
+  if (!o || !puedeEscribir()) return
+  const items = Array.isArray(o.datos?.items) && o.datos.items.length
+    ? o.datos.items.map(i => ({ descripcion: i.descripcion || i.bien || '', tallas: i.tallas || i.talla || '', cantidad: num(i.cantidad), precioUnit: num(i.precioUnit) }))
+    : [{ descripcion: '', tallas: '', cantidad: 1, precioUnit: 0 }]
+  S.editPrendas = { id, items, conIva: !!o.datos?.conIva, totalAntes: o.total, sinDetalle: !o.items.length, msg: '' }
+  render()
+}
+
+function editorPrendas(o) {
+  const e = S.editPrendas
+  return `
+  ${e.sinDetalle ? `<div class="aviso" role="note">${I.alerta}<span>Esta orden se registró solo con el total (${dinero(e.totalAntes)}). Al guardar prendas, el total pasa a ser la suma de las prendas.</span></div>` : ''}
+  <div class="tabla-scroll"><table class="t t-items">
+    <thead><tr><th>Prenda / acabado</th><th>Tallas</th><th class="der">Cant.</th><th class="der">Precio unit.</th><th class="der">Importe</th><th><span class="oculto">Quitar</span></th></tr></thead>
+    <tbody id="ep-filas">${filasEditor()}</tbody>
+  </table></div>
+  <div class="items-pie">
+    <div class="acciones-fila" style="justify-content:flex-start">
+      <button type="button" class="btn btn-chico" onclick="epAgregar()">${I.mas} Agregar prenda</button>
+      <label class="check"><input type="checkbox" ${e.conIva ? 'checked' : ''} onchange="epIva(this.checked)"> Con IVA (13 %)</label>
+    </div>
+    <div class="totales-cot" id="ep-totales">${totalesEditor()}</div>
+  </div>
+  <p class="nota-edicion">Se guarda solo mientras escribes y queda en el historial. El PDF no cambia hasta que lo regeneres.</p>`
+}
+
+const ICONO_QUITAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+
+function filasEditor() {
+  return S.editPrendas.items.map((it, i) => `<tr>
+    <td><textarea class="inp inp-desc" rows="2" oninput="epCampo(${i}, 'descripcion', this.value)" aria-label="Prenda ${i + 1}">${esc(it.descripcion)}</textarea></td>
+    <td><input type="text" class="inp inp-tallas" value="${esc(it.tallas)}" oninput="epCampo(${i}, 'tallas', this.value)" placeholder="Opcional" aria-label="Tallas"></td>
+    <td class="der"><input type="number" class="inp inp-num" value="${it.cantidad}" min="0" step="1" oninput="epCampo(${i}, 'cantidad', this.value)" aria-label="Cantidad"></td>
+    <td class="der"><input type="number" class="inp inp-num" value="${it.precioUnit}" min="0" step="0.01" oninput="epCampo(${i}, 'precioUnit', this.value)" aria-label="Precio unitario"></td>
+    <td class="der num" id="ep-imp-${i}">${dinero(num(it.cantidad) * num(it.precioUnit))}</td>
+    <td class="der"><button type="button" class="btn-icono btn-peligro" onclick="epQuitar(${i})" aria-label="Quitar prenda ${i + 1}" ${S.editPrendas.items.length < 2 ? 'disabled' : ''}>${ICONO_QUITAR}</button></td>
+  </tr>`).join('')
+}
+
+function calculoEditor() {
+  const e = S.editPrendas
+  const subtotal = e.items.reduce((s, i) => s + num(i.cantidad) * num(i.precioUnit), 0)
+  const iva = e.conIva ? subtotal * 0.13 : 0
+  return { subtotal, iva, total: subtotal + iva }
+}
+
+function totalesEditor() {
+  const { subtotal, iva, total } = calculoEditor()
+  const o = S.porId.get(S.editPrendas.id)
+  const pasa = o && o.pagado > total + 0.009
+  return `<span>Subtotal <strong>${dinero(subtotal)}</strong></span>
+    <span>IVA <strong>${S.editPrendas.conIva ? dinero(iva) : '·'}</strong></span>
+    <span class="total-grande">Total <strong>${dinero(total)}</strong></span>
+    ${Math.abs(total - S.editPrendas.totalAntes) > 0.009 ? `<span>Antes ${dinero(S.editPrendas.totalAntes)}</span>` : ''}
+    ${pasa ? `<span class="txt-rojo">Ya pagó ${dinero(o.pagado)}, más que el nuevo total</span>` : ''}`
+}
+
+function epCampo(i, campo, valor) {
+  S.editPrendas.items[i][campo] = campo === 'cantidad' || campo === 'precioUnit' ? num(valor) : valor
+  const it = S.editPrendas.items[i]
+  const celda = document.getElementById('ep-imp-' + i)
+  if (celda) celda.textContent = dinero(num(it.cantidad) * num(it.precioUnit))
+  document.getElementById('ep-totales').innerHTML = totalesEditor()
+  programarGuardado()
+}
+function epIva(si) { S.editPrendas.conIva = si; document.getElementById('ep-totales').innerHTML = totalesEditor(); programarGuardado() }
+function epAgregar() {
+  S.editPrendas.items.push({ descripcion: '', tallas: '', cantidad: 1, precioUnit: 0 })
+  document.getElementById('ep-filas').innerHTML = filasEditor()
+  document.getElementById('ep-totales').innerHTML = totalesEditor()
+  document.querySelector('#ep-filas tr:last-child textarea')?.focus()
+  programarGuardado()
+}
+function epQuitar(i) {
+  if (S.editPrendas.items.length < 2) return
+  S.editPrendas.items.splice(i, 1)
+  document.getElementById('ep-filas').innerHTML = filasEditor()
+  document.getElementById('ep-totales').innerHTML = totalesEditor()
+  programarGuardado()
+}
+
+function pintarEstado(msg, error) {
+  if (S.editPrendas) S.editPrendas.msg = msg
+  const el = document.getElementById('estado-guardado')
+  if (el) { el.textContent = msg; el.classList.toggle('txt-rojo', !!error) }
+}
+
+function programarGuardado() {
+  const e = S.editPrendas
+  e.sucio = true
+  pintarEstado('Guardando…')
+  clearTimeout(e.timer)
+  e.timer = setTimeout(guardarPrendas, 800)
+}
+
+// Guarda en la orden: datos.items/subtotal/iva/conIva y el total (el trigger actualiza el espejo en pedidos).
+// Los guardados van de uno en uno; si llegan cambios mientras guarda, guarda otra vez al terminar.
+async function guardarPrendas() {
+  const e = S.editPrendas
+  if (!e) return
+  clearTimeout(e.timer)
+  if (e.enCurso) { e.otraVez = true; return e.enCurso }
+  if (!e.items.some(i => num(i.cantidad) > 0)) { pintarEstado('Pon al menos una prenda con cantidad para guardar', true); return false }
+  e.sucio = false
+  const o = S.porId.get(e.id)
+  const items = e.items.map(i => ({ descripcion: i.descripcion || '', tallas: i.tallas || '', cantidad: num(i.cantidad), precioUnit: num(i.precioUnit), total: num(i.cantidad) * num(i.precioUnit) }))
+  const { subtotal, iva, total } = calculoEditor()
+  const datos = { ...(o.datos || {}), items, subtotal, iva, conIva: e.conIva, pdfDesactualizado: true }
+  e.enCurso = (async () => {
+    const { error } = await db.from('cotizaciones').update({ datos, total }).eq('id', e.id)
+    if (error) { e.sucio = true; pintarEstado('No se pudo guardar: ' + error.message, true); return false }
+    o.datos = datos
+    if (!e.eventoHecho) {
+      e.eventoHecho = true
+      await db.from('orden_eventos').insert({ cotizacion_id: e.id, tipo: 'edicion', detalle: `Prendas editadas (total anterior ${dinero(e.totalAntes)})` })
+    }
+    return true
+  })()
+  const ok = await e.enCurso
+  e.enCurso = null
+  if (ok && (e.otraVez || e.sucio)) { e.otraVez = false; return guardarPrendas() }
+  if (ok) pintarEstado('Cambios guardados')
+  return ok
+}
+
+async function terminarEdicion() {
+  const e = S.editPrendas
+  if (!e) return
+  if (e.enCurso) await e.enCurso
+  if (e.sucio && (await guardarPrendas()) === false) return
+  S.editPrendas = null
+  await recargar()
+  if (e.eventoHecho) toast('Prendas guardadas. Regenera el PDF antes de enviarlo.')
+}
+
+window.addEventListener('beforeunload', ev => {
+  const e = S.editPrendas
+  if (e && (e.sucio || e.enCurso)) { ev.preventDefault(); ev.returnValue = '' }
+})
+
+// Regenera el PDF con el cotizador (mismo número) y lo descarga
+async function regenerarPdf(id) {
+  const o = S.porId.get(id)
+  const d = o?.datos || {}
+  if (!o || !puedeEscribir()) return
+  if (!d.formaPagoKey) { toast('Esta orden no tiene forma de pago guardada. Regenérala desde la ficha del cliente con Editar.'); return }
+  const btn = document.getElementById('btn-regenerar')
+  if (btn) { btn.disabled = true; btn.textContent = 'Generando PDF…' }
+  try {
+    const { data: { session } } = await db.auth.getSession()
+    const resp = await fetch(`${COTIZADOR_URL}/actualizar`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+      body: JSON.stringify({
+        numero: o.numero, cliente: d.cliente || nombreCliente(o), contacto: d.contacto || '',
+        items: d.items || [], formaPago: d.formaPagoKey, entrega: d.entrega || '30 días', validez: d.validez || '15 días',
+        conIva: !!d.conIva, conBanco: !!d.conBanco, conFirma: !!d.conFirma
+      })
+    })
+    const r = await resp.json()
+    if (!resp.ok) throw new Error(r.error || 'el cotizador no respondió bien')
+    // /actualizar reescribe "datos" completo: devolver las marcas propias del CRM (origenWeb, etc.)
+    const extras = Object.fromEntries(Object.entries(d).filter(([k]) => !CAMPOS_COTIZADOR.includes(k)))
+    if (Object.keys(extras).length) {
+      const { data: fila } = await db.from('cotizaciones').select('datos').eq('id', id).single()
+      await db.from('cotizaciones').update({ datos: { ...(fila?.datos || {}), ...extras } }).eq('id', id)
+    }
+    await db.from('orden_eventos').insert({ cotizacion_id: id, tipo: 'edicion', detalle: 'PDF regenerado' })
+    if (r.pdfBase64) {
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.pdfBase64), c => c.charCodeAt(0))], { type: 'application/pdf' }))
+      a.download = `${o.numero}.pdf`; a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+    }
+    await recargar()
+    toast(`PDF de ${o.numero} regenerado y descargado`)
+  } catch (err) {
+    toast('No se pudo regenerar el PDF: ' + err.message)
+    if (btn) { btn.disabled = false; btn.textContent = 'Regenerar PDF' }
+  }
+}
+
 async function marcarWeb(id) {
   const o = S.porId.get(id)
   if (!o || o.miVenta) return
