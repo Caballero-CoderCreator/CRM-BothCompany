@@ -1,404 +1,299 @@
-let clienteId   = null
-let clienteData  = null
-const BUCKET     = 'archivos-clientes'
-const COTIZADOR_URL_PERFIL = 'https://cotizador-both-company-production.up.railway.app'
+// ── FICHA DEL CLIENTE ──
+// Datos del cliente + sus órdenes (v_ordenes) + archivos adjuntos (Storage) + editor de cotización.
 
+const BUCKET = 'archivos-clientes'
+const P = { id: null, cliente: null, ordenes: [], archivos: [] }
 let modalEditarCotId = null
-let editarItemsCot   = []
-let cotizacionesPerfil = []
+let editarItemsCot = []
 
-// ── CARGA PRINCIPAL ──
 async function cargarPerfil() {
-  const params = new URLSearchParams(location.search)
-  clienteId = params.get('id')
-  if (!clienteId) { location.href = '/clientes.html'; return }
-
-  const [
-    { data: cliente },
-    { data: cotizaciones },
-    { data: pedidos }
-  ] = await Promise.all([
-    db.from('clientes').select('*').eq('id', clienteId).single(),
-    db.from('cotizaciones').select('*').eq('cliente_id', clienteId).neq('estado', 'eliminado').order('created_at', { ascending: false }),
-    db.from('pedidos').select('*').eq('cliente_id', clienteId).order('created_at', { ascending: false })
+  P.id = new URLSearchParams(location.search).get('id')
+  if (!P.id) { location.href = 'clientes.html'; return }
+  const [{ data: cliente, error }, ordenes] = await Promise.all([
+    db.from('clientes').select('*').eq('id', P.id).maybeSingle(),
+    cargarOrdenes(COLS_ORDEN + ',pdf_url,datos', q => q.eq('cliente_id', P.id))
   ])
-
-  if (!cliente) { location.href = '/clientes.html'; return }
-  clienteData = cliente
-  renderPerfil(cliente, cotizaciones || [], pedidos || [])
-  cambiarTab('cotizaciones')
-}
-
-// ── BADGES ──
-function calcularBadgesPerfil(pedidos) {
-  const totalGastado = pedidos.reduce((s, p) => s + Number(p.total || 0), 0)
-  const numPedidos   = pedidos.length
-  const esVIP        = totalGastado >= 5000
-  const esFrecuente  = numPedidos   >= 5
-
-  const tags = []
-  if (esVIP && esFrecuente) tags.push('<span class="badge-tag premium">💎 Premium</span>')
-  else if (esVIP)           tags.push('<span class="badge-tag vip">⭐ VIP</span>')
-  if (esFrecuente && !esVIP) tags.push('<span class="badge-tag frecuente">🔄 Frecuente</span>')
-  return tags.join(' ')
-}
-
-// ── RENDER PERFIL ──
-function renderPerfil(c, cotizaciones, pedidos) {
-  document.title = `${c.nombre} — CRM Both Company`
-
-  const iniciales = c.nombre.trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()
-  document.getElementById('perfil-avatar').textContent = iniciales
-  document.getElementById('perfil-nombre').textContent = c.nombre
-  document.getElementById('perfil-badges').innerHTML   = calcularBadgesPerfil(pedidos)
-  document.getElementById('perfil-empresa').textContent   = c.empresa  || '—'
-  document.getElementById('perfil-telefono').textContent  = c.telefono || '—'
-  document.getElementById('perfil-email').innerHTML =
-    c.email ? `<a href="mailto:${c.email}" style="color:var(--gold-dark)">${c.email}</a>` : '—'
-  document.getElementById('perfil-fuente').textContent = c.fuente || 'manual'
-  document.getElementById('perfil-desde').textContent  =
-    new Date(c.created_at).toLocaleDateString('es-SV', { day: '2-digit', month: 'short', year: 'numeric' })
-
-  const totalGastado = pedidos.reduce((s, p) => s + Number(p.total || 0), 0)
-  document.getElementById('stat-cot').textContent     = cotizaciones.length
-  document.getElementById('stat-ped').textContent     = pedidos.length
-  document.getElementById('stat-total').textContent   = '$' + totalGastado.toFixed(2)
-  document.getElementById('stat-ultimo').textContent  =
-    pedidos[0] ? formatFecha(pedidos[0].created_at) : '—'
-
-  cotizacionesPerfil = cotizaciones || []
-  renderTablaCotizaciones(cotizacionesPerfil)
-  renderTablaPedidos(pedidos)
+  if (error) throw error
+  if (!cliente) { document.getElementById('app').innerHTML = '<div class="vacio"><strong>No encontré ese cliente.</strong><a href="clientes.html">Volver a Clientes</a></div>'; return }
+  P.cliente = cliente
+  P.ordenes = ordenarPorVenta(ordenes)
+  render()
   cargarArchivos()
 }
 
-// ── TABLAS ──
-function formatFecha(iso) {
-  if (!iso) return '—'
-  return new Date(iso).toLocaleDateString('es-SV', { day: '2-digit', month: 'short', year: 'numeric' })
+const ordenarPorVenta = l => l.filter(o => o.estado !== 'eliminado').sort((a, b) => (b.fechaVenta || '').localeCompare(a.fechaVenta || ''))
+
+function render() {
+  const c = P.cliente
+  const r = comprasPorCliente(P.ordenes).get(c.id) || { compras: 0, comprado: 0, ultima: null, saldo: 0, abiertas: 0, montoAbierto: 0 }
+  const conSaldo = P.ordenes.filter(o => o.saldoCobrable > 0).length
+  const wa = waLink(c.telefono)
+  const dormido = r.compras && diasDesde(r.ultima) > DIAS_DORMIDO
+  document.title = `${nombreCli(c)} · CRM Both`
+
+  const datos = [
+    c.empresa && c.empresa !== c.nombre ? `<span>${esc(c.empresa)}</span>` : '',
+    c.telefono ? `<span class="num">${esc(c.telefono)}</span>` : '',
+    r.contacto ? `<span>Atención: ${esc(r.contacto)}</span>` : '',
+    c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '',
+    c.fuente === 'web' ? '<span class="tag tag-azul">Llegó por la web</span>' : c.fuente === 'whatsapp' ? '<span>Llegó por WhatsApp</span>' : '',
+    `<span>Cliente desde ${fecha(c.created_at)}</span>`
+  ].filter(Boolean).join('<span class="sep"></span>')
+
+  document.getElementById('app').innerHTML = `
+  <div class="cabeza">
+    <div>
+      <p class="ceja"><a href="clientes.html">Clientes</a></p>
+      <h1 class="titulo">${esc(nombreCli(c))}</h1>
+      <div class="sub-cabeza">${datos}</div>
+    </div>
+    <div class="cabeza-acciones">
+      ${wa ? `<a class="btn" href="${wa}" target="_blank" rel="noopener">${I.whatsapp} WhatsApp</a>` : `<button type="button" class="btn" onclick="abrirEditarCliente('edit-telefono')">${I.whatsapp} Agregar teléfono</button>`}
+      <button type="button" class="btn" onclick="abrirEditarCliente()">${I.pluma} Editar datos</button>
+      <a class="btn btn-oro" href="${COTIZADOR_URL}/" target="_blank" rel="noopener">${I.mas} Nueva orden</a>
+    </div>
+  </div>
+
+  ${dormido ? `<div class="aviso-com">No compra desde hace ${diasDesde(r.ultima)} días. Buen momento para escribirle${wa ? ` por <a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}.</div>` : ''}
+
+  <div class="kpis">
+    <div class="kpi kpi-oscuro">
+      <span class="kpi-label">${I.dolar} Comprado</span>
+      <span class="kpi-valor num">${dinero(r.comprado)}</span>
+      <span class="kpi-nota">${plural(r.compras, 'orden vendida', 'órdenes vendidas')}</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">${I.reloj} Última compra</span>
+      <span class="kpi-valor num kpi-valor-chico">${r.ultima ? fecha(r.ultima) : '—'}</span>
+      <span class="kpi-nota${dormido ? ' txt-rojo' : ''}">${r.ultima ? hace(r.ultima) : 'Todavía no compra'}</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">${I.billetera} Por cobrar</span>
+      <span class="kpi-valor num">${dinero(r.saldo)}</span>
+      <span class="kpi-nota">${conSaldo ? plural(conSaldo, 'orden con saldo', 'órdenes con saldo') : 'Al día'}</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">${I.orden} Cotizado abierto</span>
+      <span class="kpi-valor num">${dinero(r.montoAbierto)}</span>
+      <span class="kpi-nota">${plural(r.abiertas, 'cotización sin cerrar', 'cotizaciones sin cerrar')}</span>
+    </div>
+  </div>
+
+  <div class="rejilla">
+    <section>
+      <h2 class="seccion-titulo">Órdenes <span class="conteo">${P.ordenes.length}</span></h2>
+      <div class="tabla-caja">${tablaOrdenes()}</div>
+    </section>
+    <aside class="lateral">
+      <section class="panel">
+        <div class="panel-cab"><h3>Notas</h3><button type="button" class="btn-texto" onclick="abrirEditarCliente()">Editar</button></div>
+        <div class="panel-cuerpo">${c.notas ? `<p class="notas-txt">${esc(c.notas)}</p>` : '<p class="nota-com">Sin notas. Anota tallas habituales, quién decide la compra o cómo prefiere pagar.</p>'}</div>
+      </section>
+      <section class="panel">
+        <div class="panel-cab"><h3>Archivos</h3><button type="button" class="btn btn-chico" id="btn-subir" onclick="document.getElementById('file-input').click()">${I.clip} Subir</button></div>
+        <div class="panel-cuerpo" id="archivos-lista"><p class="nota-com">Cargando archivos…</p></div>
+      </section>
+    </aside>
+  </div>`
 }
 
-const ESTADOS_COT = { borrador: 'Borrador', enviada: 'Enviada', aprobada: 'Aprobada', rechazada: 'Rechazada' }
-const ESTADOS_PED = { pendiente: 'Pendiente', en_produccion: 'En producción', listo: 'Listo', completado: 'Completado', entregado: 'Entregado', pagado: 'Pagado', no_cobrable: 'No se cobra' }
-
-function renderTablaCotizaciones(cots) {
-  const tbody = document.getElementById('tabla-cot-perfil')
-  if (!cots.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-state" style="padding:30px">Sin cotizaciones aún.</td></tr>'
-    return
-  }
-  tbody.innerHTML = cots.map(c => {
-    const puedeEditar  = c.estado === 'borrador' || c.estado === 'enviada' || c.estado === 'aprobada'
-    const puedeEliminar = true
-    return `
-    <tr>
-      <td>
-        <strong>${c.numero}</strong>
-        ${c.pdf_url ? `<div style="margin-top:3px"><a href="${c.pdf_url}" target="_blank" style="font-size:11px;color:#E6BE73;text-decoration:none;font-weight:600">Ver PDF</a></div>` : ''}
-      </td>
-      <td style="color:#718096;font-size:13px">${formatFecha(c.created_at)}</td>
-      <td>$${Number(c.total).toFixed(2)}</td>
-      <td><span class="badge badge-${c.estado}">${ESTADOS_COT[c.estado] || c.estado}</span></td>
-      <td style="white-space:nowrap">
-        ${puedeEditar  ? `<button class="btn btn-secondary btn-sm" onclick="abrirModalEditarCot('${c.id}')" style="margin-right:4px">Editar</button>` : ''}
-        ${puedeEliminar ? `<button class="btn btn-secondary btn-sm" onclick="eliminarCotPerfil('${c.id}','${c.numero}')" style="color:#ef4444"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>` : ''}
-      </td>
-    </tr>`
-  }).join('')
+function tablaOrdenes() {
+  if (!P.ordenes.length) return `<div class="vacio"><strong>Este cliente todavía no tiene órdenes.</strong><a href="${COTIZADOR_URL}/" target="_blank" rel="noopener">Crear la primera en el cotizador</a></div>`
+  return `<div class="tabla-scroll"><table class="t">
+    <thead><tr><th>Orden</th><th>Fecha</th><th>Etapa</th><th class="der">Total</th><th class="der">Cobro</th><th><span class="oculto">Acciones</span></th></tr></thead>
+    <tbody>${P.ordenes.map(o => {
+      const editable = ['borrador', 'enviada', 'aprobada'].includes(o.estado)
+      const cobro = !o.compra ? '<span class="saldo-cero">—</span>'
+        : o.saldoCobrable > 0 ? `<span class="saldo-pend">Debe ${dinero(o.saldoCobrable)}</span><div class="cli-meta">pagó ${dinero(o.pagado)}</div>`
+        : '<span class="txt-verde">Pagado</span>'
+      return `<tr class="fila${o.estado === 'rechazada' ? ' fila-caida' : ''}" onclick="location.href='${linkOrden(o.id)}'">
+        <td><a class="cli-nombre" href="${linkOrden(o.id)}" onclick="event.stopPropagation()">${esc(o.numero)}</a>${o.pdfUrl ? `<a class="cli-meta enlace-pdf" href="${esc(o.pdfUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Ver PDF</a>` : ''}</td>
+        <td class="num">${fecha(o.fechaVenta)}</td>
+        <td>${pildoraEtapa(o.estado)}</td>
+        <td class="der num"><strong>${dinero(o.total)}</strong></td>
+        <td class="der num">${cobro}</td>
+        <td class="der" onclick="event.stopPropagation()">${editable ? `<button type="button" class="btn btn-chico" onclick="abrirModalEditarCot('${o.id}')">${I.pluma} Editar</button>` : ''}</td>
+      </tr>`
+    }).join('')}</tbody>
+  </table></div>`
 }
 
-function renderTablaPedidos(peds) {
-  const tbody = document.getElementById('tabla-ped-perfil')
-  if (!peds.length) {
-    tbody.innerHTML = '<tr><td colspan="4" class="empty-state" style="padding:30px">Sin pedidos aún.</td></tr>'
-    return
-  }
-  tbody.innerHTML = peds.map(p => `
-    <tr>
-      <td><strong>${p.numero}</strong></td>
-      <td style="color:#718096;font-size:13px">${formatFecha(p.created_at)}</td>
-      <td>$${Number(p.total).toFixed(2)}</td>
-      <td><span class="badge badge-${p.estado}">${ESTADOS_PED[p.estado] || p.estado}</span></td>
-    </tr>`).join('')
+// ── Diálogos ──
+function abrirDlg(id) { const d = document.getElementById(id); if (!d.open) d.showModal() }
+function cerrarDlg(id) { document.getElementById(id).close() }
+
+function abrirEditarCliente(foco) {
+  const c = P.cliente
+  document.getElementById('edit-nombre').value = c.nombre || ''
+  document.getElementById('edit-empresa').value = c.empresa || ''
+  document.getElementById('edit-telefono').value = c.telefono || ''
+  document.getElementById('edit-email').value = c.email || ''
+  document.getElementById('edit-notas').value = c.notas || ''
+  document.getElementById('edit-fuente').value = c.fuente || 'manual'
+  abrirDlg('dlg-cliente')
+  if (typeof foco === 'string') document.getElementById(foco).focus()
 }
 
-// ── TABS ──
-function cambiarTab(tab) {
-  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'))
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
-  document.getElementById('panel-' + tab).classList.add('active')
-  document.querySelector(`.tab-btn[data-tab="${tab}"]`).classList.add('active')
+async function guardarCliente() {
+  const v = k => document.getElementById(k).value.trim()
+  const datos = { nombre: v('edit-nombre'), empresa: v('edit-empresa'), telefono: v('edit-telefono'), email: v('edit-email'), notas: v('edit-notas'), fuente: v('edit-fuente') }
+  if (!datos.nombre) { alert('El nombre es obligatorio'); return }
+  const btn = document.getElementById('btn-guardar-edit')
+  btn.disabled = true
+  const { error } = await db.from('clientes').update(datos).eq('id', P.id)
+  btn.disabled = false
+  if (error) { alert('Error: ' + error.message); return }
+  P.cliente = { ...P.cliente, ...datos }
+  cerrarDlg('dlg-cliente')
+  render(); cargarArchivos()
+  toast('Datos guardados')
 }
 
-// ── ARCHIVOS ──
+// ── Archivos (Supabase Storage) ──
 async function cargarArchivos() {
-  const grid = document.getElementById('archivos-lista')
-  grid.innerHTML = '<p style="color:#9ca3af;font-size:13px">Cargando archivos...</p>'
-
-  const { data, error } = await db.storage.from(BUCKET).list(clienteId, {
-    limit: 100, sortBy: { column: 'created_at', order: 'desc' }
-  })
-
-  if (error) {
-    grid.innerHTML = `<p style="color:#9ca3af;font-size:13px">No se pudo cargar archivos.<br>
-      Asegúrate de crear el bucket "<strong>${BUCKET}</strong>" en Supabase Storage.</p>`
-    return
-  }
-  const archivos = (data || []).filter(f => f.name !== '.emptyFolderPlaceholder')
-  renderArchivos(archivos)
-}
-
-function renderArchivos(archivos) {
-  const grid = document.getElementById('archivos-lista')
-  if (!archivos.length) {
-    grid.innerHTML = '<p style="color:#9ca3af;font-size:13px;text-align:center;padding:20px">Sin archivos adjuntos.</p>'
-    return
-  }
-  grid.innerHTML = archivos.map(f => {
-    const { data: { publicUrl } } = db.storage.from(BUCKET).getPublicUrl(`${clienteId}/${f.name}`)
-    const icono = /\.(pdf)$/i.test(f.name) ? '📄'
-      : /\.(jpe?g|png|gif|webp|svg)$/i.test(f.name) ? '🖼️'
-      : /\.(doc|docx)$/i.test(f.name) ? '📝'
-      : /\.(xls|xlsx)$/i.test(f.name) ? '📊'
-      : '📎'
-    const kb = f.metadata?.size ? (f.metadata.size / 1024).toFixed(0) + ' KB' : ''
-    return `
-      <div class="archivo-item">
-        <span class="archivo-icono">${icono}</span>
-        <div class="archivo-info">
-          <a href="${publicUrl}" target="_blank" class="archivo-nombre">${f.name}</a>
-          ${kb ? `<div class="archivo-size">${kb}</div>` : ''}
-        </div>
-        <button class="btn-arch-del" title="Eliminar" onclick="eliminarArchivo('${f.name}')">🗑️</button>
-      </div>`
-  }).join('')
+  const box = document.getElementById('archivos-lista')
+  if (!box) return
+  const { data, error } = await db.storage.from(BUCKET).list(P.id, { limit: 100, sortBy: { column: 'created_at', order: 'desc' } })
+  if (error) { box.innerHTML = `<p class="nota-com">No se pudieron cargar los archivos (${esc(error.message)}).</p>`; return }
+  const archivos = P.archivos = (data || []).filter(f => f.name !== '.emptyFolderPlaceholder')
+  box.innerHTML = !archivos.length
+    ? '<p class="nota-com">Sin archivos. Sube logos, artes aprobados u órdenes de compra.</p>'
+    : `<ul class="archivos">${archivos.map((f, i) => {
+        const { data: { publicUrl } } = db.storage.from(BUCKET).getPublicUrl(`${P.id}/${f.name}`)
+        const kb = f.metadata?.size ? Math.max(1, Math.round(f.metadata.size / 1024)) + ' KB' : ''
+        return `<li>
+          <span class="archivo-ico">${I.clip}</span>
+          <a href="${esc(publicUrl)}" target="_blank" rel="noopener">${esc(f.name)}${kb ? `<span>${kb}</span>` : ''}</a>
+          <button type="button" class="btn-icono btn-peligro" onclick="eliminarArchivo(${i})" aria-label="Eliminar ${esc(f.name)}">${I.basura}</button>
+        </li>`
+      }).join('')}</ul>`
 }
 
 async function subirArchivo(input) {
   const file = input.files[0]
   if (!file) return
-
   const btn = document.getElementById('btn-subir')
-  btn.disabled = true; btn.textContent = 'Subiendo...'
-
-  const { error } = await db.storage
-    .from(BUCKET)
-    .upload(`${clienteId}/${file.name}`, file, { upsert: true })
-
-  btn.disabled = false; btn.textContent = '+ Subir archivo'
+  btn.disabled = true
+  const { error } = await db.storage.from(BUCKET).upload(`${P.id}/${file.name}`, file, { upsert: true })
+  btn.disabled = false
   input.value = ''
-
   if (error) { alert('Error al subir: ' + error.message); return }
+  toast('Archivo subido')
   await cargarArchivos()
 }
 
-async function eliminarArchivo(nombre) {
+async function eliminarArchivo(i) {
+  const nombre = P.archivos[i]?.name
+  if (!nombre) return
   if (!confirm(`¿Eliminar "${nombre}"?`)) return
-  const { error } = await db.storage.from(BUCKET).remove([`${clienteId}/${nombre}`])
+  const { error } = await db.storage.from(BUCKET).remove([`${P.id}/${nombre}`])
   if (error) { alert('Error: ' + error.message); return }
   await cargarArchivos()
 }
 
-// ── ELIMINAR BORRADOR (desde perfil) ──
-async function eliminarCotPerfil(id, numero) {
-  if (!confirm(`¿Mover ${numero} a la papelera?\n\nEl correlativo no se verá afectado. Si tiene un pedido ligado, anúlalo desde Pedidos.`)) return
-  const { error } = await db.from('cotizaciones').update({ estado: 'eliminado' }).eq('id', id)
-  if (error) { alert('Error al eliminar: ' + error.message); return }
-  cotizacionesPerfil = cotizacionesPerfil.filter(c => c.id !== id)
-  renderTablaCotizaciones(cotizacionesPerfil)
-}
-
-// ── MODAL EDITAR COTIZACIÓN (desde perfil) ──
+// ── Editar cotización y regenerar PDF ──
 function abrirModalEditarCot(id) {
-  const cot = cotizacionesPerfil.find(c => c.id === id)
+  const cot = P.ordenes.find(o => o.id === id)
   if (!cot) return
-
   modalEditarCotId = id
   const d = cot.datos || {}
-
-  document.getElementById('editarcot-numero').textContent   = cot.numero
-  document.getElementById('editarcot-cliente').value        = d.cliente  || cot.nombre || clienteData?.nombre || ''
-  document.getElementById('editarcot-contacto').value       = d.contacto || ''
-  document.getElementById('editarcot-forma-pago').value     = d.formaPagoKey || ''
-  document.getElementById('editarcot-entrega').value        = d.entrega  || '30 días'
-  document.getElementById('editarcot-con-iva').checked      = !!d.conIva
-  document.getElementById('editarcot-con-banco').checked    = !!d.conBanco
-  document.getElementById('editarcot-con-firma').checked    = !!d.conFirma
-
-  editarItemsCot = d.items
-    ? d.items.map(i => ({ ...i }))
-    : [{ descripcion: '', tallas: '', cantidad: 1, precioUnit: 0, total: 0 }]
-
+  document.getElementById('editarcot-numero').textContent = cot.numero
+  document.getElementById('editarcot-cliente').value = d.cliente || P.cliente?.nombre || ''
+  document.getElementById('editarcot-contacto').value = d.contacto || ''
+  document.getElementById('editarcot-forma-pago').value = d.formaPagoKey || ''
+  document.getElementById('editarcot-entrega').value = d.entrega || '30 días'
+  document.getElementById('editarcot-con-iva').checked = !!d.conIva
+  document.getElementById('editarcot-con-banco').checked = !!d.conBanco
+  document.getElementById('editarcot-con-firma').checked = !!d.conFirma
+  editarItemsCot = d.items ? d.items.map(i => ({ ...i })) : [{ descripcion: '', tallas: '', cantidad: 1, precioUnit: 0, total: 0 }]
+  document.getElementById('editarcot-aviso-sin-datos').hidden = !!cot.datos
+  document.getElementById('editarcot-msg').textContent = ''
   renderizarItemsCot()
   recalcularTotalesCot()
-
-  const aviso = document.getElementById('editarcot-aviso-sin-datos')
-  if (aviso) aviso.style.display = cot.datos ? 'none' : 'block'
-
-  document.getElementById('editarcot-msg').textContent = ''
-  document.getElementById('modal-editar-cot').classList.add('visible')
-}
-
-function cerrarModalEditarCot() {
-  document.getElementById('modal-editar-cot').classList.remove('visible')
-  modalEditarCotId = null
-  editarItemsCot   = []
-}
-
-function escCot(s) {
-  return (s || '').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  abrirDlg('dlg-cot')
 }
 
 function renderizarItemsCot() {
   const tbody = document.getElementById('editarcot-items-body')
-  if (!editarItemsCot.length) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#9ca3af;padding:12px">Sin productos. Agrega una línea.</td></tr>'
-    return
-  }
-  tbody.innerHTML = editarItemsCot.map((item, idx) => `
+  if (!editarItemsCot.length) { tbody.innerHTML = '<tr><td colspan="6" class="vacio">Sin productos. Agrega una línea.</td></tr>'; return }
+  tbody.innerHTML = editarItemsCot.map((item, i) => `
     <tr>
-      <td><input type="text" value="${escCot(item.descripcion)}" oninput="editarItemsCot[${idx}].descripcion=this.value" style="width:100%;min-width:140px" class="form-input-sm"></td>
-      <td><input type="text" value="${escCot(item.tallas)}" oninput="editarItemsCot[${idx}].tallas=this.value" style="width:100%;min-width:80px" class="form-input-sm" placeholder="Opcional"></td>
-      <td><input type="number" value="${item.cantidad}" min="1" step="1" oninput="editarItemsCot[${idx}].cantidad=+this.value;actualizarFilaCot(${idx})" style="width:64px" class="form-input-sm"></td>
-      <td><input type="number" value="${item.precioUnit}" min="0" step="0.01" oninput="editarItemsCot[${idx}].precioUnit=+this.value;actualizarFilaCot(${idx})" style="width:80px" class="form-input-sm"></td>
-      <td id="cotrow-total-${idx}" style="text-align:right;white-space:nowrap">$${((item.cantidad||0)*(item.precioUnit||0)).toFixed(2)}</td>
-      <td style="text-align:center"><button onclick="eliminarFilaCot(${idx})" style="background:none;border:none;cursor:pointer;color:#ef4444;font-size:16px;line-height:1" title="Eliminar línea">✕</button></td>
+      <td><input type="text" class="inp" value="${esc(item.descripcion)}" oninput="editarItemsCot[${i}].descripcion=this.value" aria-label="Descripción"></td>
+      <td><input type="text" class="inp inp-tallas" value="${esc(item.tallas)}" oninput="editarItemsCot[${i}].tallas=this.value" placeholder="Opcional" aria-label="Tallas"></td>
+      <td class="der"><input type="number" class="inp inp-num" value="${num(item.cantidad)}" min="1" step="1" oninput="editarItemsCot[${i}].cantidad=+this.value;recalcularTotalesCot()" aria-label="Cantidad"></td>
+      <td class="der"><input type="number" class="inp inp-num" value="${num(item.precioUnit)}" min="0" step="0.01" oninput="editarItemsCot[${i}].precioUnit=+this.value;recalcularTotalesCot()" aria-label="Precio unitario"></td>
+      <td class="der num" id="cotrow-total-${i}"></td>
+      <td class="der"><button type="button" class="btn-icono btn-peligro" onclick="eliminarFilaCot(${i})" aria-label="Quitar línea">${I.cerrar}</button></td>
     </tr>`).join('')
 }
 
-function agregarFilaCot() {
-  editarItemsCot.push({ descripcion: '', tallas: '', cantidad: 1, precioUnit: 0, total: 0 })
-  renderizarItemsCot()
-  recalcularTotalesCot()
-}
-
-function eliminarFilaCot(idx) {
-  editarItemsCot.splice(idx, 1)
-  renderizarItemsCot()
-  recalcularTotalesCot()
-}
-
-function actualizarFilaCot(idx) {
-  const cell = document.getElementById('cotrow-total-' + idx)
-  if (cell) cell.textContent = '$' + ((editarItemsCot[idx].cantidad||0)*(editarItemsCot[idx].precioUnit||0)).toFixed(2)
-  recalcularTotalesCot()
-}
+function agregarFilaCot() { editarItemsCot.push({ descripcion: '', tallas: '', cantidad: 1, precioUnit: 0, total: 0 }); renderizarItemsCot(); recalcularTotalesCot() }
+function eliminarFilaCot(i) { editarItemsCot.splice(i, 1); renderizarItemsCot(); recalcularTotalesCot() }
 
 function recalcularTotalesCot() {
-  const conIva   = document.getElementById('editarcot-con-iva').checked
-  const subtotal = editarItemsCot.reduce((s, i) => s + (i.cantidad||0)*(i.precioUnit||0), 0)
-  const iva      = conIva ? subtotal * 0.13 : 0
-  const total    = subtotal + iva
-
-  document.getElementById('editarcot-subtotal').textContent = '$' + subtotal.toFixed(2)
-  document.getElementById('editarcot-iva').textContent      = conIva ? '$' + iva.toFixed(2) : '—'
-  document.getElementById('editarcot-total').textContent    = '$' + total.toFixed(2)
-
-  editarItemsCot.forEach((_, i) => {
+  const conIva = document.getElementById('editarcot-con-iva').checked
+  const subtotal = editarItemsCot.reduce((s, i) => s + num(i.cantidad) * num(i.precioUnit), 0)
+  const iva = conIva ? subtotal * 0.13 : 0
+  document.getElementById('editarcot-subtotal').textContent = dinero(subtotal)
+  document.getElementById('editarcot-iva').textContent = conIva ? dinero(iva) : '—'
+  document.getElementById('editarcot-total').textContent = dinero(subtotal + iva)
+  editarItemsCot.forEach((it, i) => {
     const cell = document.getElementById('cotrow-total-' + i)
-    if (cell) cell.textContent = '$' + ((editarItemsCot[i].cantidad||0)*(editarItemsCot[i].precioUnit||0)).toFixed(2)
+    if (cell) cell.textContent = dinero(num(it.cantidad) * num(it.precioUnit))
   })
 }
 
 async function guardarEdicionCot() {
-  if (!modalEditarCotId) return
-  const cot = cotizacionesPerfil.find(c => c.id === modalEditarCotId)
+  const cot = P.ordenes.find(o => o.id === modalEditarCotId)
   if (!cot) return
-
   if (!editarItemsCot.length) { alert('Agrega al menos un producto.'); return }
-
-  const cliente   = document.getElementById('editarcot-cliente').value.trim()
-  const contacto  = document.getElementById('editarcot-contacto').value.trim()
-  const formaPago = document.getElementById('editarcot-forma-pago').value
-  const entrega   = document.getElementById('editarcot-entrega').value
-  const conIva    = document.getElementById('editarcot-con-iva').checked
-  const conBanco  = document.getElementById('editarcot-con-banco').checked
-  const conFirma  = document.getElementById('editarcot-con-firma').checked
-
-  if (!cliente)   { alert('El nombre del cliente es obligatorio.'); return }
+  const v = k => document.getElementById(k).value.trim()
+  const ch = k => document.getElementById(k).checked
+  const cliente = v('editarcot-cliente'), formaPago = v('editarcot-forma-pago')
+  if (!cliente) { alert('El nombre del cliente es obligatorio.'); return }
   if (!formaPago) { alert('Selecciona una forma de pago.'); return }
 
   const btn = document.getElementById('btn-guardar-edicion-cot')
   const msg = document.getElementById('editarcot-msg')
-  btn.disabled = true
-  btn.textContent = 'Generando PDF...'
-  msg.textContent = ''
-
+  btn.disabled = true; btn.textContent = 'Generando PDF…'
+  msg.textContent = ''; msg.className = 'msg-com'
   try {
-    const resp = await fetch(`${COTIZADOR_URL_PERFIL}/actualizar`, {
+    const resp = await fetch(`${COTIZADOR_URL}/actualizar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        numero: cot.numero, cliente, contacto,
-        items: editarItemsCot, formaPago, entrega,
+        numero: cot.numero, cliente, contacto: v('editarcot-contacto'),
+        items: editarItemsCot, formaPago, entrega: v('editarcot-entrega'),
         validez: cot.datos?.validez || '15 días',
-        conIva, conBanco, conFirma,
-      }),
+        conIva: ch('editarcot-con-iva'), conBanco: ch('editarcot-con-banco'), conFirma: ch('editarcot-con-firma')
+      })
     })
     const result = await resp.json()
     if (!resp.ok) throw new Error(result.error || 'Error al actualizar')
-
-    // Descargar PDF regenerado
     if (result.pdfBase64) {
-      const blob = new Blob(
-        [Uint8Array.from(atob(result.pdfBase64), c => c.charCodeAt(0))],
-        { type: 'application/pdf' }
-      )
+      const blob = new Blob([Uint8Array.from(atob(result.pdfBase64), c => c.charCodeAt(0))], { type: 'application/pdf' })
       const a = document.createElement('a')
-      a.href = URL.createObjectURL(blob)
-      a.download = `${cot.numero}.pdf`
-      a.click()
+      a.href = URL.createObjectURL(blob); a.download = `${cot.numero}.pdf`; a.click()
       URL.revokeObjectURL(a.href)
     }
-
-    msg.style.color = '#16a34a'
-    msg.textContent = `✅ ${cot.numero} guardado. Puedes seguir editando.`
-    btn.disabled = false
-    btn.textContent = 'Guardar y regenerar PDF'
-
-    await cargarPerfil()
+    msg.className = 'msg-com ok'
+    msg.textContent = `${cot.numero} guardada. Puedes seguir editando.`
+    const ordenes = await cargarOrdenes(COLS_ORDEN + ',pdf_url,datos', q => q.eq('cliente_id', P.id))
+    P.ordenes = ordenarPorVenta(ordenes)
+    render(); cargarArchivos()
   } catch (err) {
-    msg.style.color = '#ef4444'
+    msg.className = 'msg-com err'
     msg.textContent = 'Error: ' + err.message
-    btn.disabled = false
-    btn.textContent = 'Guardar y regenerar PDF'
+  } finally {
+    btn.disabled = false; btn.textContent = 'Guardar y regenerar PDF'
   }
 }
 
-// ── MODAL EDITAR CLIENTE ──
-function abrirModalEditar() {
-  if (!clienteData) return
-  document.getElementById('edit-nombre').value   = clienteData.nombre   || ''
-  document.getElementById('edit-empresa').value  = clienteData.empresa  || ''
-  document.getElementById('edit-telefono').value = clienteData.telefono || ''
-  document.getElementById('edit-email').value    = clienteData.email    || ''
-  document.getElementById('edit-notas').value    = clienteData.notas    || ''
-  document.getElementById('edit-fuente').value   = clienteData.fuente   || 'manual'
-  document.getElementById('modal-editar').classList.add('visible')
+async function iniciar() {
+  const session = await requireAuth()
+  if (!session) return
+  pintarUsuario(session)
+  try { await cargarPerfil() } catch (err) { errorCarga(err, 'el cliente') }
 }
 
-function cerrarModalEditar() {
-  document.getElementById('modal-editar').classList.remove('visible')
-}
-
-async function guardarEdicion() {
-  const datos = {
-    nombre:   document.getElementById('edit-nombre').value.trim(),
-    empresa:  document.getElementById('edit-empresa').value.trim(),
-    telefono: document.getElementById('edit-telefono').value.trim(),
-    email:    document.getElementById('edit-email').value.trim(),
-    notas:    document.getElementById('edit-notas').value.trim(),
-    fuente:   document.getElementById('edit-fuente').value
-  }
-  if (!datos.nombre) { alert('El nombre es obligatorio'); return }
-
-  const btn = document.getElementById('btn-guardar-edit')
-  btn.disabled = true; btn.textContent = 'Guardando...'
-
-  const { error } = await db.from('clientes').update(datos).eq('id', clienteId)
-  btn.disabled = false; btn.textContent = 'Guardar'
-
-  if (error) { alert('Error: ' + error.message); return }
-  cerrarModalEditar()
-  location.reload()
-}
+iniciar()

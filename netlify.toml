@@ -36,6 +36,19 @@
   status = 302
   force = true
 
+# Desde el 28-nov-2026 el Dashboard viejo se reemplaza por resumen.html.
+[[redirects]]
+  from = "/dashboard.html"
+  to = "/resumen.html"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/dashboard"
+  to = "/resumen.html"
+  status = 302
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

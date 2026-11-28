@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Comisiones · CRM Both</title>
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#17130F">
+  <link rel="apple-touch-icon" href="img/app-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,600;1,700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="css/ordenes.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+</head>
+<body>
+  <header class="top" id="barra" data-activo="comisiones"></header>
+  <script src="js/barra.js"></script>
+
+  <main class="app">
+    <div class="cabeza">
+      <div>
+        <p class="ceja">Tus clientes desde el 15-sep-2026</p>
+        <h1 class="titulo">Mis <em>comisiones</em></h1>
+        <div class="sub-cabeza" id="resumen-sub">Cargando…</div>
+      </div>
+      <div class="cabeza-acciones">
+        <label class="oculto" for="filtro-mes">Periodo</label>
+        <select class="select-mes" id="filtro-mes"></select>
+        <button type="button" class="btn" id="btn-recargar">Actualizar</button>
+      </div>
+    </div>
+
+    <div class="aviso-com" id="banner-tabla" hidden>
+      Falta crear la tabla en Supabase. Abre <b>SQL Editor</b>, pega <code>migration_mis_ventas.sql</code>, dale Run y recarga.
+    </div>
+
+    <div class="kpis">
+      <div class="kpi kpi-oscuro">
+        <span class="kpi-label" id="kpi-com-lbl">Tu comisión del mes</span>
+        <span class="kpi-valor num" id="kpi-com">—</span>
+        <div class="barra-meta" id="kpi-barra"><span id="kpi-bar" style="width:0"></span></div>
+        <span class="kpi-nota" id="kpi-com-note"></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label" id="kpi-ventas-lbl">Ventas netas del mes</span>
+        <span class="kpi-valor num" id="kpi-ventas">—</span>
+        <span class="kpi-nota" id="kpi-ventas-note"></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Te deben de comisión</span>
+        <span class="kpi-valor num" id="kpi-deben">—</span>
+        <span class="kpi-nota" id="kpi-deben-note"></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">En cotización (posible)</span>
+        <span class="kpi-valor num" id="kpi-pipe">—</span>
+        <span class="kpi-nota" id="kpi-pipe-note"></span>
+      </div>
+    </div>
+
+    <section class="panel panel-agregar">
+      <h2 class="seccion-titulo">Agregar una venta tuya</h2>
+      <form class="form-agregar" id="form-add">
+        <label class="buscar">
+          <span class="oculto">Número de cotización</span>
+          <input type="text" id="cot-input" placeholder="Número de cotización: 424, COT-424 o COT-GOB-012" autocomplete="off" required>
+        </label>
+        <button type="submit" class="btn btn-oro" id="btn-add">Agregar</button>
+      </form>
+      <p class="msg-com" id="add-msg" role="status"></p>
+    </section>
+
+    <section class="bloque-com" id="panel-sugeridas" hidden>
+      <h2 class="seccion-titulo">Cotizaciones nuevas de tus clientes <span class="conteo" id="conteo-sug"></span></h2>
+      <p class="nota-com">Recompras que todavía no están en tu lista.</p>
+      <div class="tabla-caja"><div class="tabla-scroll"><table class="t">
+        <thead><tr><th>COT</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th class="der">Venta neta</th><th class="der">Comisión</th><th></th></tr></thead>
+        <tbody id="tabla-sugeridas"></tbody>
+      </table></div></div>
+    </section>
+
+    <section class="bloque-com">
+      <h2 class="seccion-titulo" id="titulo-lista">Mis ventas</h2>
+      <p class="nota-com">Comisión sobre la venta sin IVA. Se usa el monto del pedido si existe; si no, el de la cotización.</p>
+      <div class="tabla-caja"><div class="tabla-scroll"><table class="t">
+        <thead><tr>
+          <th>COT</th><th>Cliente</th><th>Fecha</th><th>Estado</th>
+          <th class="der">Venta neta</th><th class="der">%</th><th class="der">Comisión</th>
+          <th class="der">Cliente pagó</th><th>Me pagaron</th><th></th>
+        </tr></thead>
+        <tbody id="tabla-ventas"><tr><td colspan="10" class="vacio">Cargando…</td></tr></tbody>
+      </table></div></div>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <span>BOTH · Bordados y uniformes</span>
+    <span>8.75 % sobre venta sin IVA · meta $1,000 al mes</span>
+  </footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/comisiones.js"></script>
+</body>
+</html>

@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Órdenes · CRM Both</title>
   <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#17130F">
+  <link rel="apple-touch-icon" href="img/app-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,600;1,700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
@@ -12,37 +15,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 </head>
 <body>
-  <header class="top">
-    <div class="top-in">
-      <a class="marca" href="ordenes.html" onclick="return navegar(event, this.href)">
-        <img src="img/both-blanco.svg" alt="BOTH" width="95" height="34">
-        <span class="marca-sub">CRM<br>del taller</span>
-      </a>
-      <nav class="top-nav" aria-label="Secciones">
-        <a data-vista="lista" href="ordenes.html" onclick="return navegar(event, this.href)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 12h6M10 16h4"/></svg>
-          Órdenes
-        </a>
-        <a data-vista="produccion" href="ordenes.html?vista=produccion" onclick="return navegar(event, this.href)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V10l5 3v-3l5 3V6l8 4v11z"/><path d="M7 17h2M12 17h2M17 17h1"/></svg>
-          Producción
-        </a>
-        <a data-vista="cobros" href="ordenes.html?vista=cobros" onclick="return navegar(event, this.href)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M16 15h2"/><path d="M6 6V4h11v2"/></svg>
-          Cobros
-        </a>
-        <a href="clientes.html">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20c-.5-2.6-1.9-4.3-3.8-5"/></svg>
-          Clientes
-        </a>
-      </nav>
-      <div class="usuario">
-        <span class="avatar" id="avatar" aria-hidden="true">··</span>
-        <span class="usuario-nombre" id="usuario-nombre"></span>
-        <button type="button" class="btn-salir" onclick="logout()">Salir</button>
-      </div>
-    </div>
-  </header>
+  <header class="top" id="barra"></header>
+  <script src="js/barra.js"></script>
   <div id="aviso-modo" role="status"></div>
 
   <main id="app" class="app">

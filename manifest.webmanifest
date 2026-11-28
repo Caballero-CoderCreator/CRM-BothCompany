@@ -1,0 +1,89 @@
+{
+  "id": "/ordenes.html",
+  "name": "Both · Órdenes y comisiones",
+  "short_name": "Both CRM",
+  "description": "Resumen, órdenes, cobros, clientes y comisiones del taller Both.",
+  "lang": "es",
+  "start_url": "/ordenes.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F7F4EE",
+  "theme_color": "#17130F",
+  "icons": [
+    {
+      "src": "/img/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/img/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/img/app-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Resumen",
+      "url": "/resumen.html",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Órdenes",
+      "url": "/ordenes.html",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Cobros",
+      "url": "/ordenes.html?vista=cobros",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Clientes",
+      "url": "/clientes.html",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Mis comisiones",
+      "url": "/comisiones.html",
+      "icons": [
+        {
+          "src": "/img/app-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

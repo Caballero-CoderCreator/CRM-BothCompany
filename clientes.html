@@ -3,182 +3,94 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Clientes — CRM Both Company</title>
-  <link rel="stylesheet" href="css/styles.css">
+  <title>Clientes · CRM Both</title>
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#17130F">
+  <link rel="apple-touch-icon" href="img/app-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,600;1,700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="css/ordenes.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 </head>
 <body>
-  <div class="layout">
-    <aside class="sidebar">
-      <div class="sidebar-brand">
-        <div class="sidebar-logo">Both Company</div>
-        <div class="sidebar-role">CRM Executive</div>
+  <header class="top" id="barra" data-activo="clientes"></header>
+  <script src="js/barra.js"></script>
+
+  <main id="app" class="app">
+    <p class="cargando">Cargando clientes…</p>
+  </main>
+
+  <footer class="pie">
+    <span>BOTH · Bordados y uniformes</span>
+    <span>Activo = compró en los últimos 90 días</span>
+  </footer>
+
+  <!-- Nuevo / editar cliente -->
+  <dialog class="dlg" id="dlg-cliente">
+    <form method="dialog" onsubmit="event.preventDefault(); guardarCliente()">
+      <div class="dlg-cab">
+        <h2 id="dlg-cliente-titulo">Nuevo cliente</h2>
+        <button type="button" class="btn-icono" onclick="cerrarDlg('dlg-cliente')" aria-label="Cerrar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
-      <nav class="sidebar-nav">
-        <a href="/dashboard.html" class="nav-item"><span class="nav-icon">⊞</span> Dashboard</a>
-        <a href="/clientes.html" class="nav-item active"><span class="nav-icon">👤</span> Clientes</a>
-        <a href="/cotizaciones.html" class="nav-item"><span class="nav-icon">📋</span> Cotizaciones</a>
-        <a href="/pedidos.html" class="nav-item"><span class="nav-icon">📦</span> Pedidos</a>
-        <a href="/catalogo.html" class="nav-item"><span class="nav-icon">🗂️</span> Catálogo</a>
-        <a href="/pagos.html" class="nav-item"><span class="nav-icon">💳</span> Pagos</a>
-        <a href="/tareas.html" class="nav-item"><span class="nav-icon">✅</span> Tareas</a>
-        <a href="/leads.html" class="nav-item"><span class="nav-icon">📥</span> Solicitudes</a>
-        <a href="https://bot-bothcompany-production.up.railway.app" target="_blank" class="nav-item"><span class="nav-icon">📱</span> WhatsApp</a>
-      </nav>
-      <div class="sidebar-bottom">
-        <a href="https://cotizador-both-company-production.up.railway.app/" target="_blank" class="btn btn-primary sidebar-cta">+ Nueva cotización</a>
-        <a href="#" class="nav-item-small"><span class="nav-icon">❓</span> Ayuda</a>
-        <a href="#" class="nav-item-small"><span class="nav-icon">⚙</span> Configuración</a>
-      </div>
-    </aside>
-    <div class="main-wrapper">
-      <header class="topbar">
-        <div class="topbar-tabs">
-          <a href="/dashboard.html" class="tab-link">Dashboard</a>
-          <a href="/clientes.html" class="tab-link active">Clientes</a>
-          <a href="/cotizaciones.html" class="tab-link">Cotizaciones</a>
-          <a href="/pedidos.html" class="tab-link">Pedidos</a>
+      <div class="dlg-cuerpo">
+        <input type="hidden" id="cliente-id">
+        <label class="campo"><span>Nombre *</span><input type="text" id="campo-nombre" required autocomplete="off"></label>
+        <label class="campo"><span>Empresa</span><input type="text" id="campo-empresa" autocomplete="off"></label>
+        <div class="fila-2">
+          <label class="campo"><span>Teléfono</span><input type="text" id="campo-telefono" placeholder="7000 0000" autocomplete="off"></label>
+          <label class="campo"><span>Origen</span>
+            <select id="campo-fuente">
+              <option value="manual">Manual</option>
+              <option value="web">Página web</option>
+              <option value="whatsapp">WhatsApp</option>
+            </select>
+          </label>
         </div>
-        <div class="topbar-right">
-          <span class="nav-user" id="nav-user-email"></span>
-          <button class="btn-logout" onclick="logout()">Salir</button>
-        </div>
-      </header>
+        <label class="campo"><span>Email</span><input type="email" id="campo-email" placeholder="correo@empresa.com" autocomplete="off"></label>
+        <label class="campo"><span>Notas</span><textarea id="campo-notas" placeholder="Talla habitual, quién decide la compra, etc."></textarea></label>
+      </div>
+      <div class="dlg-pie">
+        <button type="button" class="btn" onclick="cerrarDlg('dlg-cliente')">Cancelar</button>
+        <button type="submit" class="btn btn-oro" id="btn-guardar-cliente">Guardar</button>
+      </div>
+    </form>
+  </dialog>
 
-  <div class="page">
-    <div class="page-header">
-      <h1 class="page-title">Clientes</h1>
-      <button class="btn btn-primary" onclick="abrirModalNuevo()">+ Nuevo cliente</button>
+  <!-- Fusionar dos perfiles -->
+  <dialog class="dlg" id="dlg-fusion">
+    <div class="dlg-cab">
+      <h2>Fusionar cliente</h2>
+      <button type="button" class="btn-icono" onclick="cerrarDlg('dlg-fusion')" aria-label="Cerrar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-
-    <div class="table-container">
-      <div class="table-toolbar" style="flex-wrap:wrap;gap:10px">
-        <input type="text" class="search-input" placeholder="Buscar por nombre, empresa o teléfono..."
-          oninput="buscarClientes(this.value)">
-        <button class="btn btn-secondary" onclick="abrirModalDuplicados()" title="Detectar perfiles duplicados (Cosper / COSPER)" style="margin-left:auto">🔀 Duplicados <span id="stat-duplicados" style="background:rgba(230,190,115,.18);color:#E6BE73;border-radius:10px;padding:1px 6px;font-size:11px;margin-left:3px"></span></button>
-        <button class="btn btn-secondary" onclick="exportarCSV()" title="Exportar a Excel/CSV">📥 Exportar</button>
-      </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Nombre</th>
-            <th>Empresa</th>
-            <th>Teléfono</th>
-            <th>Email</th>
-            <th>Origen</th>
-            <th>Acciones</th>
-          </tr>
-        </thead>
-        <tbody id="tabla-clientes">
-          <tr><td colspan="5" class="loading">Cargando clientes...</td></tr>
-        </tbody>
-      </table>
+    <div class="dlg-cuerpo">
+      <p class="dlg-nota">Todo lo de <strong id="fusion-origen-nombre"></strong> (órdenes, pagos y prospectos) pasa al perfil que elijas y el original se borra. Los datos vacíos del destino (teléfono, email, empresa) se completan con los del origen.</p>
+      <label class="campo"><span>Buscar el perfil que se conserva</span><input type="text" id="fusion-buscar" placeholder="Escribe para filtrar…" oninput="filtrarDestinosFusion(this.value)" autocomplete="off"></label>
+      <select id="fusion-destino" class="lista-sel" size="8" onchange="actualizarResumenFusion()"></select>
+      <p class="dlg-nota" id="fusion-resumen"></p>
     </div>
-  </div>
-
-  <div class="modal-overlay" id="modal-cliente" onclick="if(event.target===this)cerrarModal()">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title" id="modal-titulo">Nuevo cliente</span>
-        <button class="btn-close" onclick="cerrarModal()">✕</button>
-      </div>
-      <input type="hidden" id="cliente-id">
-      <div class="form-group">
-        <label>Nombre *</label>
-        <input type="text" id="campo-nombre" placeholder="Nombre del cliente">
-      </div>
-      <div class="form-group">
-        <label>Empresa</label>
-        <input type="text" id="campo-empresa" placeholder="Nombre de la empresa">
-      </div>
-      <div class="form-group">
-        <label>Teléfono</label>
-        <input type="text" id="campo-telefono" placeholder="+503 0000 0000">
-      </div>
-      <div class="form-group">
-        <label>Email</label>
-        <input type="email" id="campo-email" placeholder="correo@empresa.com">
-      </div>
-      <div class="form-group">
-        <label>Origen</label>
-        <select id="campo-fuente">
-          <option value="manual">✏️ Manual</option>
-          <option value="web">🌐 Web</option>
-          <option value="whatsapp">📱 WhatsApp</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label>Notas</label>
-        <textarea id="campo-notas" placeholder="Información adicional..."></textarea>
-      </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end">
-        <button class="btn btn-secondary" onclick="cerrarModal()">Cancelar</button>
-        <button class="btn btn-primary" onclick="guardarCliente()">Guardar</button>
-      </div>
+    <div class="dlg-pie">
+      <button type="button" class="btn" onclick="cerrarDlg('dlg-fusion')">Cancelar</button>
+      <button type="button" class="btn btn-oro" id="btn-fusionar" onclick="confirmarFusion()">Fusionar</button>
     </div>
-  </div>
-
-  <!-- Fusionar dos perfiles del mismo cliente -->
-  <div class="modal-overlay" id="modal-fusion" onclick="if(event.target===this)cerrarModalFusion()">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Fusionar cliente</span>
-        <button class="btn-close" onclick="cerrarModalFusion()">✕</button>
-      </div>
-      <p style="font-size:13px;color:#A8A29E;margin:0 0 16px">
-        Todo lo del perfil <strong id="fusion-origen-nombre" style="color:#E6BE73"></strong>
-        (cotizaciones, pedidos, pagos, prospectos) pasará al perfil que elijas y el perfil original se borrará.
-        Los datos vacíos del destino (teléfono, email, empresa) se completan con los del origen.
-      </p>
-      <div class="form-group">
-        <label>Conservar el perfil</label>
-        <input type="text" id="fusion-buscar" placeholder="Escribe para filtrar..." oninput="filtrarDestinosFusion(this.value)" style="margin-bottom:8px">
-        <select id="fusion-destino" size="8" style="width:100%"></select>
-      </div>
-      <div id="fusion-resumen" style="font-size:13px;color:#A8A29E;margin-bottom:16px"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end">
-        <button class="btn btn-secondary" onclick="cerrarModalFusion()">Cancelar</button>
-        <button class="btn btn-primary" id="btn-fusionar" onclick="confirmarFusion()">Fusionar</button>
-      </div>
-    </div>
-  </div>
+  </dialog>
 
   <!-- Detector de duplicados -->
-  <div class="modal-overlay" id="modal-duplicados" onclick="if(event.target===this)cerrarModalDuplicados()">
-    <div class="modal" style="max-width:760px">
-      <div class="modal-header">
-        <span class="modal-title">Posibles duplicados</span>
-        <button class="btn-close" onclick="cerrarModalDuplicados()">✕</button>
-      </div>
-      <p style="font-size:13px;color:#A8A29E;margin:0 0 14px">
-        Perfiles cuyo nombre coincide ignorando mayúsculas, acentos, puntuación y sufijos legales
-        (S.A. de C.V., SA, Ltda.). Elige en cada grupo cuál conservar; los demás se fusionan en él.
-      </p>
-      <div id="lista-duplicados" style="max-height:60vh;overflow:auto"></div>
+  <dialog class="dlg dlg-ancho" id="dlg-duplicados">
+    <div class="dlg-cab">
+      <h2>Posibles duplicados</h2>
+      <button type="button" class="btn-icono" onclick="cerrarDlg('dlg-duplicados')" aria-label="Cerrar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-  </div>
+    <div class="dlg-cuerpo">
+      <p class="dlg-nota">Perfiles con el mismo nombre si se ignoran mayúsculas, acentos, puntuación y sufijos legales (S.A. de C.V., Ltda.). En cada grupo elige cuál conservar; los demás se fusionan en él.</p>
+      <div id="lista-duplicados"></div>
     </div>
-  </div>
+  </dialog>
 
   <script src="js/config.js"></script>
   <script src="js/auth.js"></script>
-  <script src="js/ui-icons.js"></script>
-  <script>
-    const BADGES_FUENTE = {
-      web: '<span class="badge badge-web">Web</span>',
-      whatsapp: '<span class="badge badge-whatsapp">WhatsApp</span>',
-      manual: '<span class="badge badge-manual">Manual</span>'
-    }
-  </script>
+  <script src="js/comun.js"></script>
   <script src="js/clientes.js"></script>
-  <script>
-    async function init() {
-      const session = await requireAuth()
-      if (!session) return
-      await mostrarUsuario()
-      await cargarClientes()
-    }
-    init()
-  </script>
 </body>
 </html>
