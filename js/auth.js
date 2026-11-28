@@ -23,7 +23,7 @@ async function logout() {
 async function loginConEmail(email, password) {
   const { error } = await db.auth.signInWithPassword({ email, password })
   if (error) throw error
-  let destino = '/dashboard.html'
+  let destino = '/ordenes.html'
   try {
     const v = sessionStorage.getItem('volver')
     if (v && v.startsWith('/') && !v.startsWith('//') && !v.startsWith('/index.html')) destino = v

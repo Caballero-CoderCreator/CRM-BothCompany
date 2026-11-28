@@ -1,3 +1,41 @@
+# Desde el 27-nov-2026 cotizaciones, pedidos y pagos viven en una sola página: ordenes.html.
+# Las páginas viejas redirigen ahí (302 para poder revertir sin caché del navegador).
+[[redirects]]
+  from = "/cotizaciones.html"
+  to = "/ordenes.html"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/cotizaciones"
+  to = "/ordenes.html"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/pedidos.html"
+  to = "/ordenes.html?vista=produccion"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/pedidos"
+  to = "/ordenes.html?vista=produccion"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/pagos.html"
+  to = "/ordenes.html?vista=cobros"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/pagos"
+  to = "/ordenes.html?vista=cobros"
+  status = 302
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

@@ -206,7 +206,8 @@ function calcularEntrega(o) {
 function armarOrden(o) {
   const pagado = r2(o.pagos.reduce((s, p) => s + p.monto, 0) + o.cobradoPrevio)
   const cobrable = COBRABLE.includes(o.estado) && !o.noCobrable
-  const saldo = Math.max(0, r2(o.total - pagado))
+  const resto = o.total - pagado
+  const saldo = resto > 0.0099 ? r2(resto) : 0   // fracciones de centavo (IVA) no cuentan como saldo
   const cobro = o.noCobrable ? 'no_cobrable' : pagado <= 0 ? 'sin_pago' : pagado < o.total - 0.009 ? 'parcial' : 'pagado'
   const d = o.datos || {}
   const items = (Array.isArray(d.items) ? d.items : []).map(i => {
