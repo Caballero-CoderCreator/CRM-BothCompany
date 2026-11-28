@@ -707,7 +707,7 @@ function vistaOrden(o) {
       </div>
     </div>
     <div class="cabeza-acciones">
-      ${o.items.length ? `<button type="button" class="btn" onclick="descargarPdf('${esc(o.numero)}', this)">${I.descarga} Descargar PDF</button>` : ''}
+      ${o.items.length ? `<button type="button" class="btn" onclick="descargarPdfOrden('${o.id}', this)">${I.descarga} Descargar PDF</button>` : ''}
       ${sig ? `<button type="button" class="btn btn-oro" onclick="cambiarEtapa('${o.id}', '${sig}')">${esc(TXT_AVANZAR[o.estado])} ${I.flecha}</button>` : ''}
     </div>
   </div>
@@ -977,6 +977,18 @@ async function descargarPdf(numero, btn) {
   } finally {
     if (btn) { btn.disabled = false; btn.innerHTML = txt }
   }
+}
+
+// Si las prendas cambiaron después del último PDF, ofrece regenerarlo antes de descargar
+async function descargarPdfOrden(id, btn) {
+  const o = S.porId.get(id)
+  if (!o) return
+  const d = o.datos || {}
+  if (d.pdfDesactualizado && d.formaPagoKey && S.modo === 'nuevo' &&
+      confirm(`El PDF guardado de ${o.numero} no tiene los últimos cambios de prendas.\n\nAceptar: regenerarlo ahora y descargarlo.\nCancelar: descargar el PDF anterior.`)) {
+    return regenerarPdf(id)
+  }
+  return descargarPdf(o.numero, btn)
 }
 
 // ── Paso 4: editar prendas con autoguardado ──

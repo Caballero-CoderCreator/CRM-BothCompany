@@ -109,7 +109,9 @@ function tablaOrdenes() {
         : o.saldoCobrable > 0 ? `<span class="saldo-pend">Debe ${dinero(o.saldoCobrable)}</span><div class="cli-meta">pagó ${dinero(o.pagado)}</div>`
         : '<span class="txt-verde">Pagado</span>'
       return `<tr class="fila${o.estado === 'rechazada' ? ' fila-caida' : ''}" onclick="location.href='${linkOrden(o.id)}'">
-        <td><a class="cli-nombre" href="${linkOrden(o.id)}" onclick="event.stopPropagation()">${esc(o.numero)}</a>${o.datos?.items?.length ? `<button type="button" class="enlace-pdf" onclick="event.stopPropagation(); descargarPdf('${esc(o.numero)}', this)">Descargar PDF</button>` : ''}</td>
+        <td><a class="cli-nombre" href="${linkOrden(o.id)}" onclick="event.stopPropagation()">${esc(o.numero)}</a>${!o.datos?.items?.length ? '' : o.datos.pdfDesactualizado
+          ? `<a class="enlace-pdf" href="${linkOrden(o.id)}" onclick="event.stopPropagation()" title="Las prendas cambiaron: regenera el PDF desde la orden">Actualizar PDF</a>`
+          : `<button type="button" class="enlace-pdf" onclick="event.stopPropagation(); descargarPdf('${esc(o.numero)}', this)">Descargar PDF</button>`}</td>
         <td class="num">${fecha(o.fechaVenta)}</td>
         <td>${pildoraEtapa(o.estado)}</td>
         <td class="der num"><strong>${dinero(o.total)}</strong></td>
