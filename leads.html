@@ -27,6 +27,34 @@
     <span>Llegan solas del formulario de la web</span>
   </footer>
 
+  <!-- Mensaje de WhatsApp: se revisa y edita antes de abrir WhatsApp; nada se envía solo -->
+  <dialog class="dlg dlg-ancho" id="dlg-wa">
+    <div class="dlg-cab">
+      <h2>Mensaje para <span id="wa-para"></span></h2>
+      <button type="button" class="btn-icono" onclick="document.getElementById('dlg-wa').close()" aria-label="Cerrar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="dlg-cuerpo">
+      <div class="wa-solicitud">
+        <span class="wa-etq">Lo que pidió</span>
+        <p id="wa-detalle"></p>
+      </div>
+      <label class="campo"><span>Mensaje (revísalo y cámbialo si hace falta)</span>
+        <textarea id="wa-texto" rows="8" oninput="guardarBorrador()"></textarea>
+      </label>
+      <div class="wa-fila">
+        <label class="campo wa-firma"><span>Firma</span>
+          <input type="text" id="wa-firma" placeholder="Ej.: Carlos, Both Company" autocomplete="off" onchange="guardarFirma(this.value)">
+        </label>
+        <p class="msg-com" id="wa-estado" role="status"></p>
+      </div>
+    </div>
+    <div class="dlg-pie">
+      <button type="button" class="btn" id="wa-rehacer" onclick="escribirMensaje(true)">Escribir otro</button>
+      <button type="button" class="btn" onclick="document.getElementById('dlg-wa').close()">Cancelar</button>
+      <button type="button" class="btn btn-oro" id="wa-abrir" onclick="abrirWhatsApp()">Abrir en WhatsApp</button>
+    </div>
+  </dialog>
+
   <script src="js/config.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/comun.js"></script>

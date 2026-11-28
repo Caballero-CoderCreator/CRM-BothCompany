@@ -109,7 +109,6 @@ function renderTabla() {
 
 function fila(l) {
   const wa = waLink(l.telefono)
-  const msg = encodeURIComponent(`Hola${esCaptura(l) ? '' : ' ' + (l.nombre || '')}, le saluda Both Company. Recibimos su solicitud de cotización${l.tipo ? ` (${l.tipo})` : ''}. ¿En qué le podemos ayudar?`)
   const existe = clienteExistente(l)
   return `<tr class="${l.estado === 'perdido' ? 'fila-caida' : ''}">
     <td class="num">${fechaHora(l.created_at)}<div class="cli-meta${l.estado === 'nuevo' && diasDesde(l.created_at) >= 1 ? ' txt-rojo' : ''}">${hace(l.created_at)}</div></td>
@@ -126,7 +125,7 @@ function fila(l) {
       </select>
     </td>
     <td class="der"><div class="acciones-fila">
-      ${wa ? `<a class="btn btn-chico" href="${wa}?text=${msg}" target="_blank" rel="noopener" onclick="alEscribir('${l.id}')">${I.whatsapp} WhatsApp</a>` : ''}
+      ${wa ? `<button type="button" class="btn btn-chico" onclick="abrirMensaje('${l.id}')">${I.whatsapp} WhatsApp</button>` : ''}
       ${esCaptura(l) && !existe ? '' : existe
         ? `<a class="btn btn-chico" href="cliente-perfil.html?id=${encodeURIComponent(existe.id)}" title="Ya existe como cliente: ${esc(existe.nombre)}">${I.clientes} Ver cliente</a>`
         : `<button type="button" class="btn btn-chico" onclick="crearCliente('${l.id}')">${I.mas} Crear cliente</button>`}
@@ -148,10 +147,84 @@ async function cambiarEstado(id, estado, silencioso) {
   return true
 }
 
-// Al abrir WhatsApp desde una solicitud nueva, pasa a "Contactada"
-function alEscribir(id) {
+// ── Mensaje de WhatsApp personalizado ──
+// La IA del cotizador redacta un borrador con el detalle de la solicitud; se revisa y edita aquí,
+// y solo se abre WhatsApp cuando se presiona el botón. Si la IA falla, queda un mensaje base.
+const borradores = {}          // id de solicitud -> texto editado (mientras la página esté abierta)
+let leadMensaje = null
+
+const saludoAhora = () => { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 18 ? 'Buenas tardes' : 'Buenas noches' }
+function firmaGuardada() { try { return localStorage.getItem('crm-firma-wa') || '' } catch (e) { return '' } }
+function guardarFirma(v) { try { localStorage.setItem('crm-firma-wa', v.trim()) } catch (e) {} }
+function guardarBorrador() { if (leadMensaje) borradores[leadMensaje.id] = document.getElementById('wa-texto').value }
+const estadoWa = (txt, tipo) => { const e = document.getElementById('wa-estado'); e.textContent = txt; e.className = 'msg-com ' + (tipo || '') }
+
+// Mensaje base por si la IA no responde: saludo, lo que pidió (si es corto) y lo que falta
+function plantillaMensaje(l, firma) {
+  const nombre = esCaptura(l) ? '' : String(l.nombre || '').trim().split(/\s+/)[0]
+  const detalle = String(l.mensaje || '').replace(/\s*·\s*con IVA\s*$/i, '').trim()
+  const corto = detalle && detalle.length <= 140 ? `: ${detalle.replace(/\s*·\s*/g, ', ')}` : ''
+  return `${saludoAhora()}${nombre ? ', ' + nombre : ''}. Le escribimos de Both Company por la cotización que nos pidió${corto}. ` +
+    `Para prepararla, ¿nos puede compartir el logo o diseño en archivo y las tallas que necesita?\n\n${firma || 'Both Company'}`
+}
+
+function abrirMensaje(id) {
   const l = L.leads.find(x => x.id === id)
-  if (l?.estado === 'nuevo') cambiarEstado(id, 'contactado', true).then(ok => ok && toast('Marcada como contactada'))
+  if (!l) return
+  leadMensaje = l
+  document.getElementById('wa-para').textContent = nombreLead(l)
+  document.getElementById('wa-detalle').textContent = [l.empresa, l.tipo].filter(Boolean).join(' · ') + (l.mensaje ? `\n${l.mensaje}` : '')
+  document.getElementById('wa-firma').value = firmaGuardada()
+  document.getElementById('dlg-wa').showModal()
+  if (borradores[id]) { document.getElementById('wa-texto').value = borradores[id]; estadoWa('Es el mensaje que ya habías editado.') }
+  else escribirMensaje(false)
+}
+
+async function escribirMensaje(otro) {
+  const l = leadMensaje
+  if (!l) return
+  const area = document.getElementById('wa-texto')
+  const firma = document.getElementById('wa-firma').value.trim()
+  if (firma) guardarFirma(firma)
+  if (otro && borradores[l.id] && !confirm('¿Reemplazar el mensaje actual por uno nuevo?')) return
+  area.value = ''; area.disabled = true
+  document.getElementById('wa-rehacer').disabled = true
+  document.getElementById('wa-abrir').disabled = true
+  estadoWa('Escribiendo un mensaje con el detalle de la solicitud…')
+  try {
+    const { data: { session } } = await db.auth.getSession()
+    const r = await fetch(`${COTIZADOR_URL}/mensaje-solicitud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+      body: JSON.stringify({ nombre: l.nombre, empresa: l.empresa, tipo: l.tipo, mensaje: l.mensaje, origen: l.origen, saludo: saludoAhora(), firma: firma || 'Both Company' })
+    })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.mensaje) throw new Error(j.error || `el cotizador respondió ${r.status}`)
+    area.value = j.mensaje
+    estadoWa('Borrador listo. Revísalo antes de enviarlo.', 'ok')
+  } catch (err) {
+    console.warn('mensaje-solicitud', err)
+    area.value = plantillaMensaje(l, firma)
+    estadoWa('No se pudo usar la IA; te dejé un mensaje base para completar.', 'err')
+  } finally {
+    area.disabled = false
+    document.getElementById('wa-rehacer').disabled = false
+    document.getElementById('wa-abrir').disabled = false
+    borradores[l.id] = area.value
+    area.focus()
+  }
+}
+
+// Abre WhatsApp con el texto revisado; si la solicitud era nueva, pasa a "Contactada"
+function abrirWhatsApp() {
+  const l = leadMensaje
+  const texto = document.getElementById('wa-texto').value.trim()
+  const wa = waLink(l?.telefono)
+  if (!l || !wa) return
+  if (!texto) { estadoWa('Escribe el mensaje antes de abrir WhatsApp.', 'err'); return }
+  window.open(`${wa}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener')
+  document.getElementById('dlg-wa').close()
+  if (l.estado === 'nuevo') cambiarEstado(l.id, 'contactado', true).then(ok => ok && toast('Marcada como contactada'))
 }
 
 async function eliminar(id) {
