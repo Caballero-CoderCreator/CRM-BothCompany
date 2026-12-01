@@ -23,7 +23,20 @@ async function cargarPerfil() {
   cargarArchivos()
 }
 
-const ordenarPorVenta = l => l.filter(o => o.estado !== 'eliminado').sort((a, b) => (b.fechaVenta || '').localeCompare(a.fechaVenta || ''))
+// "Nueva orden" desde la ficha: abre el cotizador con este cliente ya puesto y ligado por id
+// (la cotización cae en este perfil aunque el nombre se escriba distinto). Contacto = el último
+// usado, el cotizador avisa que hay que revisarlo. Modo Gobierno si su orden más reciente lo fue.
+function urlNuevaOrden() {
+  const c = P.cliente
+  const q = new URLSearchParams({ cliente: c.nombre || c.empresa || '', clienteId: c.id })
+  const contacto = (comprasPorCliente(P.ordenes).get(c.id) || {}).contacto
+  if (contacto) q.set('contacto', contacto)
+  const ultima = [...P.ordenes].sort((a, b) => (b.creada || '').localeCompare(a.creada || ''))[0]
+  if (/^COT-GOB/i.test(ultima?.numero || '')) q.set('modo', 'gobierno')
+  return `${COTIZADOR_URL}/?${q}`
+}
+
+const ordenarPorVenta = l =>l.filter(o => o.estado !== 'eliminado').sort((a, b) => (b.fechaVenta || '').localeCompare(a.fechaVenta || ''))
 
 function render() {
   const c = P.cliente
@@ -52,7 +65,7 @@ function render() {
     <div class="cabeza-acciones">
       ${wa ? `<a class="btn" href="${wa}" target="_blank" rel="noopener">${I.whatsapp} WhatsApp</a>` : `<button type="button" class="btn" onclick="abrirEditarCliente('edit-telefono')">${I.whatsapp} Agregar teléfono</button>`}
       <button type="button" class="btn" onclick="abrirEditarCliente()">${I.pluma} Editar datos</button>
-      <a class="btn btn-oro" href="${COTIZADOR_URL}/" target="_blank" rel="noopener">${I.mas} Nueva orden</a>
+      <a class="btn btn-oro" href="${esc(urlNuevaOrden())}" target="_blank" rel="noopener">${I.mas} Nueva orden</a>
     </div>
   </div>
 
@@ -100,7 +113,7 @@ function render() {
 }
 
 function tablaOrdenes() {
-  if (!P.ordenes.length) return `<div class="vacio"><strong>Este cliente todavía no tiene órdenes.</strong><a href="${COTIZADOR_URL}/" target="_blank" rel="noopener">Crear la primera en el cotizador</a></div>`
+  if (!P.ordenes.length) return `<div class="vacio"><strong>Este cliente todavía no tiene órdenes.</strong><a href="${esc(urlNuevaOrden())}" target="_blank" rel="noopener">Crear la primera en el cotizador</a></div>`
   return `<div class="tabla-scroll"><table class="t">
     <thead><tr><th>Orden</th><th>Fecha</th><th>Etapa</th><th class="der">Total</th><th class="der">Cobro</th><th><span class="oculto">Acciones</span></th></tr></thead>
     <tbody>${P.ordenes.map(o => {
