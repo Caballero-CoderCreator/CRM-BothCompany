@@ -476,6 +476,16 @@ table.t { width: 100%; border-collapse: collapse; min-width: 760px; }
 .btn-instalar:hover { background: rgba(233,197,122,.12); color: #FFFFFF; }
 .btn-instalar svg { width: 15px; height: 15px; }
 .btn-instalar[hidden] { display: none; }
+/* Hay versión nueva publicada: dorado lleno para que se vea */
+.btn-actualizar { background: var(--oro); border-color: var(--oro); color: #1E1405; font-weight: 700; }
+.btn-actualizar:hover { background: var(--oro-hover); border-color: var(--oro-hover); color: #1E1405; }
+.btn-actualizar:disabled { opacity: .7; cursor: progress; }
+.mas-menu button.mas-accion {
+  display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-top: 1px solid var(--linea);
+  border-radius: 0 0 7px 7px; background: none; color: inherit; font: inherit; font-weight: 700; font-size: 14.5px; cursor: pointer;
+}
+.mas-menu button.mas-accion span { display: block; font-weight: 400; font-size: 12.5px; color: var(--suave); margin-top: 1px; }
+.mas-menu button.mas-accion:hover { background: var(--papel); }
 
 /* ── Comisiones ── */
 .select-mes {

@@ -1,3 +1,9 @@
+# Cada despliegue (30-nov-2026): los HTML piden js/css con ?v=<commit>, así nunca se usa una
+# copia vieja, y version.json le avisa a la app abierta que hay versión nueva (botón "Actualizar"
+# de js/barra.js). En local queda "?v=__V__" y no pasa nada.
+[build]
+  command = '''sed -i "s/__V__/${COMMIT_REF:-dev}/g" *.html && printf '{"v":"%s"}' "${COMMIT_REF:-dev}" > version.json'''
+
 # Desde el 27-nov-2026 cotizaciones, pedidos y pagos viven en una sola página: ordenes.html.
 # Las páginas viejas redirigen ahí (302 para poder revertir sin caché del navegador).
 [[redirects]]

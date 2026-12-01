@@ -18,6 +18,7 @@
     comisiones: ic('<path d="M4 19h16"/><path d="M7 15l4-4 3 3 5-6"/><path d="M15 8h4v4"/>'),
     mas: ic('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
     instalar: ic('<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/>'),
+    actualizar: ic('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
     buscar: ic('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
     solicitud: ic('<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>')
   }
@@ -48,10 +49,12 @@
       <nav class="top-nav" aria-label="Secciones">${ITEMS.map(enlace).join('')}</nav>
       <details class="mas${enMas ? ' activo' : ''}">
         <summary>${IC.mas}Más</summary>
-        <div class="mas-menu">${MAS.map(([k, href, txt, nota]) => `<a href="${href}"${k === activo ? ' aria-current="page"' : ''}>${txt}<span>${nota}</span></a>`).join('')}</div>
+        <div class="mas-menu">${MAS.map(([k, href, txt, nota]) => `<a href="${href}"${k === activo ? ' aria-current="page"' : ''}>${txt}<span>${nota}</span></a>`).join('')}
+          <button type="button" class="mas-accion" data-actualizar>Actualizar la app<span>Carga la última versión publicada</span></button></div>
       </details>
       <div class="usuario">
         <button type="button" class="btn-buscar" id="btn-buscar" title="Buscar órdenes, clientes y solicitudes (Ctrl+K)">${IC.buscar}<span>Buscar</span><kbd>Ctrl K</kbd></button>
+        <button type="button" class="btn-instalar btn-actualizar" id="btn-actualizar" data-actualizar hidden title="Hay una versión nueva del CRM">${IC.actualizar}Actualizar</button>
         <button type="button" class="btn-instalar" id="btn-instalar" hidden>${IC.instalar}Instalar app</button>
         <span class="avatar" id="avatar" aria-hidden="true">··</span>
         <span class="usuario-nombre" id="usuario-nombre"></span>
@@ -176,6 +179,39 @@
       abrir()
     }
   })
+
+  // ── Actualizaciones ──
+  // La app instalada no se recarga sola: una ventana abierta sigue con la versión vieja.
+  // Cada despliegue de Netlify escribe version.json con el commit (ver netlify.toml) y pone
+  // ?v=<commit> a los js/css. Si la versión publicada cambia con el CRM abierto, aparece
+  // el botón dorado "Actualizar". En "Más" hay "Actualizar la app" para forzarlo a mano.
+  const btnAct = document.getElementById('btn-actualizar')
+  let versionAbierta = null
+  async function versionPublicada() {
+    try {
+      const r = await fetch('version.json', { cache: 'no-store' })
+      return r.ok ? ((await r.json()).v || null) : null   // sin version.json (local) no hace nada
+    } catch { return null }
+  }
+  async function revisarVersion() {
+    const v = await versionPublicada()
+    if (!v) return
+    if (!versionAbierta) versionAbierta = v
+    else if (v !== versionAbierta) btnAct.hidden = false
+  }
+  async function actualizarApp(e) {
+    const b = e.currentTarget
+    b.disabled = true
+    // Pide de nuevo al servidor cada js/css de la página (salta la copia guardada) y recarga
+    const urls = [...document.querySelectorAll('script[src], link[rel="stylesheet"][href]')]
+      .map(el => el.src || el.href).filter(u => u.startsWith(location.origin))
+    await Promise.all(urls.map(u => fetch(u, { cache: 'reload' }).catch(() => null)))
+    location.reload()
+  }
+  h.querySelectorAll('[data-actualizar]').forEach(b => b.addEventListener('click', actualizarApp))
+  revisarVersion()
+  setInterval(revisarVersion, 5 * 60 * 1000)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisarVersion() })
 
   // "Instalar app": solo aparece cuando Chrome/Edge ofrece instalar el CRM como aplicación
   const btn = document.getElementById('btn-instalar')
