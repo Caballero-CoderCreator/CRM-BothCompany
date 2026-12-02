@@ -17,7 +17,6 @@
     clientes: ic('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20c-.5-2.6-1.9-4.3-3.8-5"/>'),
     comisiones: ic('<path d="M4 19h16"/><path d="M7 15l4-4 3 3 5-6"/><path d="M15 8h4v4"/>'),
     mas: ic('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
-    instalar: ic('<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/>'),
     actualizar: ic('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
     buscar: ic('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
     solicitud: ic('<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>')
@@ -50,12 +49,12 @@
       <details class="mas${enMas ? ' activo' : ''}">
         <summary>${IC.mas}Más</summary>
         <div class="mas-menu">${MAS.map(([k, href, txt, nota]) => `<a href="${href}"${k === activo ? ' aria-current="page"' : ''}>${txt}<span>${nota}</span></a>`).join('')}
+          <button type="button" class="mas-accion" id="btn-instalar" hidden>Instalar como app<span>Abre el CRM en su propia ventana</span></button>
           <button type="button" class="mas-accion" data-actualizar>Actualizar la app<span>Carga la última versión publicada</span></button></div>
       </details>
       <div class="usuario">
         <button type="button" class="btn-buscar" id="btn-buscar" title="Buscar órdenes, clientes y solicitudes (Ctrl+K)">${IC.buscar}<span>Buscar</span><kbd>Ctrl K</kbd></button>
         <button type="button" class="btn-instalar btn-actualizar" id="btn-actualizar" data-actualizar hidden title="Hay una versión nueva del CRM">${IC.actualizar}Actualizar</button>
-        <button type="button" class="btn-instalar" id="btn-instalar" hidden>${IC.instalar}Instalar app</button>
         <span class="avatar" id="avatar" aria-hidden="true">··</span>
         <span class="usuario-nombre" id="usuario-nombre"></span>
         <button type="button" class="btn-salir" onclick="logout()">Salir</button>
@@ -67,12 +66,39 @@
   document.addEventListener('click', e => { if (mas.open && !mas.contains(e.target)) mas.open = false })
   document.addEventListener('keydown', e => { if (e.key === 'Escape') mas.open = false })
 
+  // ── Que la barra siempre quepa en un renglón sin encimarse ──
+  // Mide el espacio real y compacta por pasos (ver CSS ".top.c1…c4"): c1 quita el nombre,
+  // c2 el subtítulo y aprieta espacios, c3 los íconos, c4 baja las secciones a un 2.º renglón.
+  // Se repite cada vez que cambia el tamaño de la barra o de sus partes: ancho de ventana,
+  // fuentes que terminan de cargar, nombre del usuario, botón "Actualizar".
+  const topIn = h.querySelector('.top-in')
+  const NIVELES = ['c1', 'c2', 'c3', 'c4']
+  // Cabe si ninguna parte se pasa del borde útil (sin contar el margen interno de la barra)
+  function cabe() {
+    const fin = topIn.getBoundingClientRect().right - parseFloat(getComputedStyle(topIn).paddingRight)
+    return [...topIn.children].every(el => el.getBoundingClientRect().right <= fin + 1)
+  }
+  function ajustarBarra() {
+    h.classList.remove(...NIVELES)
+    for (const n of NIVELES) {
+      if (cabe()) break
+      h.classList.add(n)
+    }
+  }
+  let ajustePendiente = 0
+  const pedirAjuste = () => { cancelAnimationFrame(ajustePendiente); ajustePendiente = requestAnimationFrame(ajustarBarra) }
+  const vigia = new ResizeObserver(pedirAjuste)
+  ;[topIn, h.querySelector('.marca'), h.querySelector('.top-nav'), h.querySelector('.usuario')].forEach(el => vigia.observe(el))
+  ajustarBarra()
+
   // Nombre e iniciales del usuario (lo llama cada página después de requireAuth)
   window.pintarUsuario = session => {
     const email = session?.user?.email || ''
     const nombre = session?.user?.user_metadata?.nombre || email.split('@')[0]
     document.getElementById('usuario-nombre').textContent = nombre
-    document.getElementById('avatar').textContent =
+    const avatar = document.getElementById('avatar')
+    avatar.title = nombre
+    avatar.textContent =
       (nombre.replace(/[^a-zA-ZÁÉÍÓÚÑáéíóúñ ]/g, '').split(/\s+/).map(x => x[0]).join('').slice(0, 2) || 'BC').toUpperCase()
   }
 
@@ -213,7 +239,7 @@
   setInterval(revisarVersion, 5 * 60 * 1000)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisarVersion() })
 
-  // "Instalar app": solo aparece cuando Chrome/Edge ofrece instalar el CRM como aplicación
+  // "Instalar como app" (en el menú Más): solo aparece cuando Chrome/Edge ofrece instalar el CRM
   const btn = document.getElementById('btn-instalar')
   if (window.matchMedia('(display-mode: standalone)').matches) return
   let aviso = null
@@ -221,6 +247,7 @@
   btn.addEventListener('click', async () => {
     if (!aviso) return
     btn.hidden = true
+    mas.open = false
     aviso.prompt()
     await aviso.userChoice.catch(() => null)
     aviso = null

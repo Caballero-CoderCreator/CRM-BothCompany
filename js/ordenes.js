@@ -49,6 +49,7 @@ const I = {
   buscar: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>', 2),
   mas: svg('<path d="M12 5v14M5 12h14"/>', 2.2),
   flecha: svg('<path d="M5 12h14M13 6l6 6-6 6"/>', 2),
+  deshacer: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', 2),
   izq: svg('<path d="M15 6l-6 6 6 6"/>', 2),
   der: svg('<path d="M9 6l6 6-6 6"/>', 2),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 2.4),
@@ -707,6 +708,7 @@ function vistaOrden(o) {
       </div>
     </div>
     <div class="cabeza-acciones">
+      ${EN_TALLER.includes(o.estado) ? `<button type="button" class="btn" onclick="cambiarEtapa('${o.id}', 'enviada')" title="Sale de Producción y Cobros hasta que el cliente la vuelva a aprobar">${I.deshacer} Regresar a enviada</button>` : ''}
       ${o.items.length ? `<button type="button" class="btn" onclick="descargarPdfOrden('${o.id}', this)">${I.descarga} Descargar PDF</button>` : ''}
       ${sig ? `<button type="button" class="btn btn-oro" onclick="cambiarEtapa('${o.id}', '${sig}')">${esc(TXT_AVANZAR[o.estado])} ${I.flecha}</button>` : ''}
     </div>
@@ -890,10 +892,21 @@ async function cambiarEtapa(id, estado) {
   const iA = ETAPAS.indexOf(o.estado), iB = ETAPAS.indexOf(estado)
   if (estado === 'eliminado' && !confirm(`¿Mover ${o.numero} a la papelera? Se puede restaurar.`)) return
   if (estado === 'rechazada' && !confirm(`¿Marcar ${o.numero} como rechazada?`)) return
-  if (iA >= 0 && iB >= 0 && iB < iA && !confirm(`¿Regresar ${o.numero} a "${ETAPA[estado]}"?`)) return
+  // Regresar a borrador/enviada una orden que ya estaba aprobada o en el taller: deja de ser venta,
+  // así que se borra la fecha de aprobación para que cuente la nueva cuando el cliente vuelva a aprobar
+  const iAprob = ETAPAS.indexOf('aprobada')
+  const sacaDelTaller = iB >= 0 && iB < iAprob && iA >= iAprob
+  let pregunta = `¿Regresar ${o.numero} a "${ETAPA[estado]}"?`
+  if (sacaDelTaller) {
+    pregunta += ' Sale de Producción y de Cobros hasta que el cliente la vuelva a aprobar.'
+    if (o.pagado > 0.009) pregunta += `\n\nTiene ${dinero(o.pagado)} en pagos registrados. Esos pagos se quedan guardados.`
+  }
+  if (iA >= 0 && iB >= 0 && iB < iA && !confirm(pregunta)) return
   if (estado === 'entregado' && o.cobrable && o.saldo > 0.009 &&
       !confirm(`${o.numero} todavía tiene un saldo de ${dinero(o.saldo)}. ¿Marcarla como entregada igual?`)) return
-  const { error } = await db.from('cotizaciones').update({ estado }).eq('id', id)
+  const cambios = { estado }
+  if (sacaDelTaller) cambios.aprobada_at = null
+  const { error } = await db.from('cotizaciones').update(cambios).eq('id', id)
   if (error) { toast('No se pudo cambiar la etapa: ' + error.message); return }
   await recargar()
   toast(`${o.numero}: ${ETAPA[estado]}`)
